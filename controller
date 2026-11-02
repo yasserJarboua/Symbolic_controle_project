@@ -1,0 +1,33 @@
+
+#include <iostream>
+#include <vector>
+#include <unordered_map>
+#include <unordered_set>
+using namespace std;
+
+struct Transition {
+    int state;
+    int action;
+
+    bool operator==(const Transition& other) const {
+        return state == other.state &&
+               action == other.action;
+    }
+};
+
+struct TransitionHash {
+    size_t operator()(const Transition& t) const {
+        size_t h1 = hash<int>{}(t.state);
+        size_t h2 = hash<int>{}(t.action);
+        return h1 ^ (h2 << 1);
+    }
+};
+
+struct Abstraction {
+    vector<int> states;
+    vector<int> actions;
+
+    // (state, action) -> all possible successor states
+    unordered_map<Transition, vector<int>, TransitionHash>
+        transitions;
+};
