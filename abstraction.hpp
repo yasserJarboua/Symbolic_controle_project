@@ -1,10 +1,5 @@
 #pragma once
-// Abstraction par boites : meme logique que robot.py, branchee sur Grid / Inputs.
-//
-// CONVENTIONS (celles de tes amis, differentes de mon Python !)
-//   cellule : flat = i0 + n0*(i1 + n1*i2)      (x1 varie le plus vite)
-//   commande: val  = j1 + m1*j2                (u1 varie le plus vite)
-//   flat == grid.hors (= numCells) : "hors de X" (etat puits)
+
 #include <vector>
 #include <array>
 #include <cmath>
@@ -112,7 +107,7 @@ struct BoxAbstraction {
                 }
     }
 
-    // ---------- pont vers la struct Abstraction du 3e membre ----------
+    // ---------- pont vers la struct Abstraction du 3e membre ---------
     // ATTENTION memoire : ~4.5 M cles unordered_map + ~200 M int -> plusieurs Go.
     // A utiliser pour tester sur une grille reduite, ou avec garderHors=false.
     void versAbstraction(Abstraction& A, bool garderHors = true) const {
