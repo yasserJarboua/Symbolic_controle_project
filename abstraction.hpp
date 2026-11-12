@@ -31,7 +31,7 @@ struct BoxAbstraction {
     std::vector<uint8_t> VALID;    
 
     BoxAbstraction(const Grid& g, const Inputs& u)
-        : G(g), U(u), nCells(g.numCells), nU(u.numInputs) {}
+        : G(g), U(u), nCells(g.num_cells), nU(u.num_inputs) {}
 
    
     // Convert 1-based paper index to (i0,i1,i2) grid coordinates
