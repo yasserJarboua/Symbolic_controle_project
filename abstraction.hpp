@@ -1,122 +1,94 @@
 #pragma once
-// Abstraction par boites : meme logique que robot.py, branchee sur Grid / Inputs.
+// abstraction.hpp — Grid discretization and input set for the symbolic model.
 //
-// CONVENTIONS (compatibles avec le papier)
-//   cellule 0 = "hors de X" (etat puits / sink state)
-//   cellules 1..numCells = cellules valides de la grille
-//   flat interne (0-based) = i0 + n0*(i1 + n1*i2), stocke en 0..numCells-1
-//   index papier = flat + 1
-//   commande: val  = j1 + m1*j2                (u1 varie le plus vite)
-#include <vector>
+// Merges the former grid.hpp and inputs.hpp into a single file.
+
 #include <array>
-#include <cmath>
 #include <cstdint>
-#include "grid.hpp"
-#include "inputs.hpp"
-#include "controller.hpp"             
+#include <cmath>
+using namespace std;
 
-struct BoxAbstraction {
+constexpr double PI = 3.14159265358979323846;
 
-    static constexpr double T   = 1.0;
-    static constexpr double WMAX = 0.05;     
-    static constexpr double EPS  = 1e-9;      // tolerance 
+// ──────────────────────────────────────────────────────────────
+//  Grid — uniform partition of the 3-D state space [x1, x2, θ]
+// ──────────────────────────────────────────────────────────────
+struct Grid {
+    array<double, 3> lo = {0.0, 0.0, -PI};
+    array<double, 3> hi = {10.0, 10.0, PI};
+    array<int, 3>    n  = {100, 100, 30};
 
-    const Grid&   G;
-    const Inputs& U;
-    int64_t nCells;
-    int     nU;
+    array<double, 3> cell_size;
 
-    
-    std::vector<int16_t> LO, HI;   
-    std::vector<uint8_t> VALID;    
+    int64_t num_cells;    // number of grid cells (n[0]*n[1]*n[2])
+    int64_t total_states; // num_cells + 1 (cell 0 is "hors")
 
-    BoxAbstraction(const Grid& g, const Inputs& u)
-        : G(g), U(u), nCells(g.num_cells), nU(u.num_inputs) {}
+    // Convention (paper-compatible):
+    //   cell 0              = HORS (outside X, sink state)
+    //   cells 1..num_cells  = valid grid cells
+    static constexpr int64_t HORS = 0;
 
-   
-    // Convert 1-based paper index to (i0,i1,i2) grid coordinates
-    std::array<int,3> cellule(int64_t paperIdx) const {
-        int64_t f = paperIdx - 1;  // back to 0-based internal flat
-        std::array<int,3> i;
-        i[0] = (int)(f % G.n[0]);  f /= G.n[0];
-        i[1] = (int)(f % G.n[1]);  f /= G.n[1];
-        i[2] = (int)f;
-        return i;
-    }
-    // Convert (i0,i1,i2) to 1-based paper index
-    int64_t flat(int a, int b, int c) const {
-        return 1 + a + (int64_t)G.n[0] * (b + (int64_t)G.n[1] * c);
-    }
-
-
-    std::array<double,3> demiLargeur(const std::array<double,2>& u) const {
-        double dx0 = G.cell_size[0]/2, dx1 = G.cell_size[1]/2, dx2 = G.cell_size[2]/2;
-        double a = T * std::fabs(u[0]);
-        return { dx0 + a*dx2 + T*WMAX,
-                 dx1 + a*dx2 + T*WMAX,
-                 dx2 +          T*WMAX };
-    }
-
-    
-    void build() {
-        LO.assign((size_t)nCells * nU * 3, 0);
-        HI.assign((size_t)nCells * nU * 3, 0);
-        VALID.assign((size_t)nCells * nU, 0);
-
-        // tout ce qui ne depend que de u est calcule une seule fois
-        std::vector<std::array<double,2>> uu(nU);
-        std::vector<std::array<double,3>> dev(nU);
-        for (int k = 0; k < nU; k++) {
-            uu[k]  = U.concretisation(k);
-            dev[k] = demiLargeur(uu[k]);
+    Grid() {
+        num_cells = 1;
+        for (int d = 0; d < 3; d++) {
+            cell_size[d] = (hi[d] - lo[d]) / n[d];
+            num_cells *= n[d];
         }
-        #pragma omp parallel for schedule(static)
-        for (int64_t c = 0; c < nCells; c++) {
-            // c is 0-based internal index; paper index is c+1
-            auto i = cellule(c + 1);  // cellule expects 1-based paper index
-            double ctr[3];
-            for (int d = 0; d < 3; d++) ctr[d] = G.lo[d] + (i[d] + 0.5) * G.cell_size[d];
+        total_states = num_cells + 1; // 300001 = 300000 cells + cell 0 (hors)
+    }
 
-            for (int k = 0; k < nU; k++) {
-                const auto& u = uu[k];
-                double img[3] = {
-                    ctr[0] + T * (u[0] * std::cos(ctr[2])),
-                    ctr[1] + T * (u[0] * std::sin(ctr[2])),
-                    ctr[2] + T * (u[1]) };
-                size_t base = ((size_t)c * nU + k) * 3;
-                int lo[3], hi[3];
-                for (int d = 0; d < 3; d++) {
-                    lo[d] = (int)std::floor((img[d] - dev[k][d] - G.lo[d]) / G.cell_size[d] - EPS);
-                    hi[d] = (int)std::ceil ((img[d] + dev[k][d] - G.lo[d]) / G.cell_size[d] + EPS) - 1;
-                    LO[base + d] = (int16_t)lo[d];
-                    HI[base + d] = (int16_t)hi[d];
-                }
-                bool ok = lo[0] >= 0 && hi[0] < G.n[0] && lo[1] >= 0 && hi[1] < G.n[1];
-                VALID[(size_t)c * nU + k] = ok;
+    // Returns 1-based cell index, or 0 (HORS) if x is outside X
+    int64_t cellIndex(const array<double, 3>& x) const {
+        int64_t idx = 0;
+        int64_t stride = 1;
+        for (int d = 0; d < 3; d++) {
+            if (x[d] < lo[d] || x[d] > hi[d]) {
+                return HORS;
             }
+            int i = (int)floor((x[d] - lo[d]) / cell_size[d]);
+            if (i == n[d]) {
+                i = n[d] - 1;
+            }
+            idx += i * stride;
+            stride *= n[d];
+        }
+        return idx + 1; // shift to 1-based
+    }
+
+    // Compute the lower and upper bounds of grid cell (i0, i1, i2)
+    void cellBounds(const array<int, 3>& i, array<double, 3>& lower, array<double, 3>& upper) const {
+        for (int d = 0; d < 3; d++) {
+            lower[d] = lo[d] + i[d] * cell_size[d];
+            upper[d] = lo[d] + (i[d] + 1) * cell_size[d];
         }
     }
-
-    // ---------- successeurs de (cellule c, commande k) ----------
-    // c is a 1-based paper index (0 = hors)
-    void successeurs(int64_t c, int k, std::vector<int>& out) const {
-        out.clear();
-        int64_t ci = c - 1;  // convert to 0-based internal index
-        size_t kk = (size_t)ci * nU + k;
-        if (!VALID[kk]) { out.push_back((int)Grid::HORS); return; }  // 0 = hors
-        const int16_t* lo = &LO[kk * 3];
-        const int16_t* hi = &HI[kk * 3];
-        int n2 = G.n[2];
-        // x3 : l'angle fait le tour (si la plage depasse n2 cellules, on prend tout)
-        int w3 = hi[2] - lo[2] + 1;
-        if (w3 > n2) w3 = n2;
-        for (int a = lo[0]; a <= hi[0]; a++)
-            for (int b = lo[1]; b <= hi[1]; b++)
-                for (int t = 0; t < w3; t++) {
-                    int cc = ((lo[2] + t) % n2 + n2) % n2;
-                    out.push_back((int)flat(a, b, cc));  // flat returns 1-based
-                }
-    }
-
 };
 
+// ──────────────────────────────────────────────────────────────
+//  Inputs — uniform discretization of the 2-D input space [v, ω]
+// ──────────────────────────────────────────────────────────────
+struct Inputs {
+    array<double,2> lo={0.25, -1.0};
+    array<double,2> hi={1.0,   1.0};
+    array<int,2>    m={3, 5};
+    array<double,2> pas;
+    int num_inputs;
+
+    Inputs() {
+        num_inputs=1;
+        for (int i=0;i<2;i++){
+            pas[i] =(hi[i]-lo[i])/(m[i] - 1);
+            num_inputs*=m[i];
+        }
+    }
+    array<double,2> concretisation(int val) const{
+        array<double,2> u;
+        int reste=val;
+        for (int i=0;i<2;i++){
+            int j=reste%m[i];
+            reste/=m[i];
+            u[i]=lo[i]+j*pas[i];
+        }
+        return u;
+    }
+};

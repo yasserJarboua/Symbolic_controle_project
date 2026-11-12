@@ -1,129 +1,212 @@
+// controller.cpp — Implementation of symbolic controller synthesis.
+//
+// Plain free functions, no OOP. Uses structs from controller.hpp and
+// the BoxAbstraction transition system from abstraction.hpp.
+//
+// Paper reference:
+//   "Approches symboliques pour le contrôle des systèmes non linéaires"
+//   Girard, Meyer, Saoud — S7467 v1 (2024)
+//
+//   Controllable predecessor  →  Equation (8),  PDF page 8
+//   Safety fixed point         →  Algorithm 1,   PDF page 8
+//   Permitted safety actions   →  Theorem 2,     PDF page 9
+//   Reachability fixed point   →  Algorithm 2,   PDF page 10
+//   Reachability policy        →  Theorem 4,     PDF page 10
+
 #include "controller.hpp"
-
-#include <limits>
+#include "transition.hpp"
 #include <stdexcept>
-#include <utility>
 
-namespace {
+// ──────────────────────────────────────────────────────────────
+//  Controllable Predecessor  —  Equation (8)
+//
+//  Pre(target) ∩ domain = { ξ ∈ domain |
+//      ∃ σ ∈ U :  Post(ξ,σ) ≠ ∅  ∧  Post(ξ,σ) ⊆ target }
+//
+//  An action whose successor set includes cell 0 (hors / outside)
+//  can never satisfy Post ⊆ target because 0 is never in target.
+// ──────────────────────────────────────────────────────────────
+PredecessorResult controllablePredecessor(const BoxAbstraction& abs,
+                                         const StateSet& target,
+                                         const StateSet& domain)
+{
+    if (abs.LO.empty())
+        throw std::invalid_argument(
+            "controllablePredecessor: abstraction not built (call build() first)");
 
-void validateAbstraction(const BoxAbstraction& abstraction) {
-    const Grid& grid = abstraction.G;
-    const Inputs& inputs = abstraction.U;
-    if (grid.numCells <= 0 || inputs.num_inputs <= 0 ||
-        abstraction.nCells != grid.numCells ||
-        abstraction.nU != inputs.num_inputs) {
-        throw std::invalid_argument("Abstraction dimensions must match Grid and Inputs");
-    }
-
-    const auto maxSize = std::numeric_limits<std::size_t>::max();
-    if (static_cast<std::uint64_t>(grid.numCells) >
-        maxSize / static_cast<std::size_t>(inputs.num_inputs) / 3) {
-        throw std::invalid_argument("Abstraction dimensions are too large");
-    }
-    const auto pairs = static_cast<std::size_t>(grid.numCells) * inputs.num_inputs;
-    if (abstraction.VALID.size() != pairs ||
-        abstraction.LO.size() != pairs * 3 ||
-        abstraction.HI.size() != pairs * 3) {
-        throw std::invalid_argument("Call BoxAbstraction::build() before controller synthesis");
-    }
-}
-
-bool contains(const Grid& grid, State state) {
-    return state >= 0 && state < grid.numCells && state != grid.hors;
-}
-
-StateSet gridStates(const Grid& grid, const StateSet& candidates) {
-    StateSet result;
-    for (State state : candidates) {
-        if (contains(grid, state)) result.insert(state);
-    }
-    return result;
-}
-
-bool guarantees(const BoxAbstraction& abstraction, State state, Action action,
-                const StateSet& target, std::vector<State>& successors) {
-    abstraction.successeurs(state, action, successors);
-    if (successors.empty()) return false; // Disabled actions cannot win.
-    for (State successor : successors) {
-        // The outside state is losing, even if the caller includes it in target.
-        if (!contains(abstraction.G, successor) || !target.count(successor)) return false;
-    }
-    return true;
-}
-
-} // namespace
-
-PredecessorResult controllablePredecessor(const BoxAbstraction& abstraction,
-                                          const StateSet& target,
-                                          const StateSet& domain) {
-    validateAbstraction(abstraction);
     PredecessorResult result;
-    // Reuse one buffer for all state/action pairs; do not expand a transition map.
-    std::vector<State> successors;
-    for (State state : domain) {
-        if (!contains(abstraction.G, state)) continue;
-        for (Action action = 0; action < abstraction.U.num_inputs; ++action) {
-            if (guarantees(abstraction, state, action, target, successors)) {
-                result.states.insert(state);
-                result.allowedActions[state].push_back(action);
+    std::vector<int> succs;          // reusable buffer for successors
+
+    // Iterate over every cell in the domain
+    for (State s : domain) {
+        if (s <= 0 || s > abs.nCells)
+            continue;                // skip hors and out-of-range indices
+
+        std::vector<Action> winning;  // actions that keep all successors in target
+
+        for (int u = 0; u < abs.nU; ++u) {
+            abs.successeurs(s, u, succs);
+
+            // Skip if the action is disabled (Post is empty)
+            // or if any successor is hors (cell 0) or outside target
+            if (succs.empty())
+                continue;
+
+            bool allInTarget = true;
+            for (int succ : succs) {
+                if (succ == (int)Grid::HORS || target.find((State)succ) == target.end()) {
+                    allInTarget = false;
+                    break;
+                }
+            }
+
+            if (allInTarget) {
+                winning.push_back(u);
             }
         }
+
+        // State s is a controllable predecessor if at least one action works
+        if (!winning.empty()) {
+            result.states.insert(s);
+            result.allowedActions[s] = std::move(winning);
+        }
     }
+
     return result;
 }
 
-SafetyResult synthesizeSafety(const BoxAbstraction& abstraction, const StateSet& safe) {
-    validateAbstraction(abstraction);
+// ──────────────────────────────────────────────────────────────
+//  Safety Synthesis  —  Algorithm 1 + Theorem 2
+//
+//  R₀ = safe
+//  R_{k+1} = safe ∩ Pre(R_k)
+//  Repeat until R_{k+1} = R_k  (fixed point).
+//
+//  Returns the maximal controlled-invariant subset of safe,
+//  together with the set of actions preserving it for each state.
+// ──────────────────────────────────────────────────────────────
+SafetyResult synthesizeSafety(const BoxAbstraction& abs,
+                              const StateSet& safe)
+{
+    if (abs.LO.empty())
+        throw std::invalid_argument(
+            "synthesizeSafety: abstraction not built (call build() first)");
+
     SafetyResult result;
-    const StateSet safeStates = gridStates(abstraction.G, safe);
-    result.winningStates = safeStates;
+    result.iterations = 0;
 
-    // Algorithm 1 (printed p. 7): R_(k+1) = safe intersect Pre(R_k).
-    while (true) {
-        PredecessorResult predecessor = controllablePredecessor(
-            abstraction, result.winningStates, safeStates);
-        if (predecessor.states == result.winningStates) {
-            // Theorem 2 (printed p. 8): all actions keeping successors in R_*.
-            result.allowedActions = std::move(predecessor.allowedActions);
-            return result;
-        }
-        result.winningStates = std::move(predecessor.states);
-    }
-}
-
-ReachabilityResult synthesizeReachability(const BoxAbstraction& abstraction,
-                                          const StateSet& goal,
-                                          const StateSet& domain) {
-    validateAbstraction(abstraction);
-    ReachabilityResult result;
-    StateSet remaining = gridStates(abstraction.G, domain);
-    for (State state : goal) {
-        if (remaining.erase(state)) {
-            result.winningStates.insert(state);
-            result.rank[state] = 0;
-        }
+    // R₀ = safe  (remove hors and out-of-range entries)
+    StateSet current;
+    for (State s : safe) {
+        if (s > 0 && s <= abs.nCells)
+            current.insert(s);
     }
 
-    int layer = 0;
-    // Algorithm 2 (printed p. 9): R_(k+1) = R_k union Pre(R_k), within domain.
-    while (true) {
-        // Only inspect states not already winning. Witnesses are computed
-        // against the previous R_k, before adding any states from this layer.
-        PredecessorResult predecessor = controllablePredecessor(
-            abstraction, result.winningStates, remaining);
-        if (predecessor.states.empty()) break;
+    // Fixed-point iteration
+    for (;;) {
+        result.iterations++;
 
-        ++layer;
-        for (State state : predecessor.states) {
-            // Theorem 4: choose an action whose successors have smaller ranks.
-            result.policy[state] = predecessor.allowedActions.at(state).front();
-            result.rank[state] = layer;
+        // Compute Pre(current) restricted to current (domain = current for safety)
+        PredecessorResult pre = controllablePredecessor(abs, current, current);
+
+        // R_{k+1} = safe ∩ Pre(R_k)
+        // Since current ⊆ safe at every step, and Pre is restricted to current,
+        // the intersection safe ∩ Pre(R_k) is simply pre.states
+        // (Pre already restricts domain to current ⊆ safe).
+        StateSet next;
+        for (State s : pre.states) {
+            // Intersection with safe (should always hold, but be explicit)
+            if (safe.count(s))
+                next.insert(s);
         }
-        for (State state : predecessor.states) {
-            result.winningStates.insert(state);
-            remaining.erase(state);
+
+        // Check for fixed point
+        if (next.size() == current.size() && next == current) {
+            // Fixed point reached — record results
+            result.winningSet = std::move(current);
+            result.allowedActions = std::move(pre.allowedActions);
+            break;
         }
+
+        current = std::move(next);
     }
+
     return result;
 }
 
+// ──────────────────────────────────────────────────────────────
+//  Reachability Synthesis  —  Algorithm 2 + Theorem 4
+//
+//  R₀ = goal ∩ domain
+//  R_{k+1} = R_k ∪ (domain ∩ Pre(R_k))
+//  Repeat until R_{k+1} = R_k  (fixed point).
+//
+//  Policy (Theorem 4):
+//    For ξ ∈ R_k \ R_{k-1}, pick any σ with Post(ξ,σ) ⊆ R_{k-1}.
+//    Goal states (rank 0) need no action.
+//    rank(ξ) = k guarantees reaching goal in at most k steps.
+// ──────────────────────────────────────────────────────────────
+ReachabilityResult synthesizeReachability(const BoxAbstraction& abs,
+                                         const StateSet& goal,
+                                         const StateSet& domain)
+{
+    if (abs.LO.empty())
+        throw std::invalid_argument(
+            "synthesizeReachability: abstraction not built (call build() first)");
+
+    ReachabilityResult result;
+    result.iterations = 0;
+
+    // R₀ = goal ∩ domain
+    StateSet current;
+    for (State s : goal) {
+        if (s > 0 && s <= abs.nCells && domain.count(s))
+            current.insert(s);
+    }
+
+    // Goal states have rank 0 and no policy entry
+    for (State s : current) {
+        result.rank[s] = 0;
+    }
+
+    // Fixed-point iteration
+    for (;;) {
+        result.iterations++;
+
+        // Compute Pre(current) restricted to domain
+        PredecessorResult pre = controllablePredecessor(abs, current, domain);
+
+        // R_{k+1} = R_k ∪ (domain ∩ Pre(R_k))
+        StateSet next = current;  // start with R_k
+        StateSet newStates;       // track states added in this layer
+
+        for (State s : pre.states) {
+            // domain ∩ Pre(R_k): pre is already restricted to domain
+            if (current.find(s) == current.end()) {
+                // This is a new state (in R_k+1 \ R_k)
+                next.insert(s);
+                newStates.insert(s);
+            }
+        }
+
+        // Assign rank and policy to newly added states (Theorem 4)
+        for (State s : newStates) {
+            result.rank[s] = result.iterations;  // rank = k (iteration number)
+
+            // Pick the first witnessing action (any one with Post ⊆ R_{k-1} = current)
+            const auto& actions = pre.allowedActions.at(s);
+            result.policy[s] = actions.front();
+        }
+
+        // Check for fixed point
+        if (next.size() == current.size()) {
+            // No new states were added — fixed point reached
+            result.winningSet = std::move(next);
+            break;
+        }
+
+        current = std::move(next);
+    }
+
+    return result;
+}
