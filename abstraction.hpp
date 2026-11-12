@@ -6,7 +6,6 @@
 #include <cstdint>
 #include "grid.hpp"
 #include "inputs.hpp"
-#include "controller.hpp"             
 
 struct BoxAbstraction {
 
@@ -89,10 +88,10 @@ struct BoxAbstraction {
 
     // ---------- successeurs de (cellule c, commande k) ----------
     
-    void successeurs(int64_t c, int k, std::vector<int>& out) const {
+    void successeurs(int64_t c, int k, std::vector<int64_t>& out) const {
         out.clear();
         size_t kk = (size_t)c * nU + k;
-        if (!VALID[kk]) { out.push_back((int)G.hors); return; }
+        if (!VALID[kk]) { out.push_back(G.hors); return; }
         const int16_t* lo = &LO[kk * 3];
         const int16_t* hi = &HI[kk * 3];
         int n2 = G.n[2];
@@ -103,24 +102,8 @@ struct BoxAbstraction {
             for (int b = lo[1]; b <= hi[1]; b++)
                 for (int t = 0; t < w3; t++) {
                     int cc = ((lo[2] + t) % n2 + n2) % n2;
-                    out.push_back((int)flat(a, b, cc));
+                    out.push_back(flat(a, b, cc));
                 }
     }
 
-    // ---------- pont vers la struct Abstraction du 3e membre ---------
-    // ATTENTION memoire : ~4.5 M cles unordered_map + ~200 M int -> plusieurs Go.
-    // A utiliser pour tester sur une grille reduite, ou avec garderHors=false.
-    void versAbstraction(Abstraction& A, bool garderHors = true) const {
-        A.states.resize(nCells);
-        for (int64_t c = 0; c < nCells; c++) A.states[c] = (int)c;
-        A.actions.resize(nU);
-        for (int k = 0; k < nU; k++) A.actions[k] = k;
-        std::vector<int> succ;
-        for (int64_t c = 0; c < nCells; c++)
-            for (int k = 0; k < nU; k++) {
-                if (!garderHors && !VALID[(size_t)c * nU + k]) continue;
-                successeurs(c, k, succ);
-                A.transitions[{(int)c, k}] = succ;
-            }
-    }
 };

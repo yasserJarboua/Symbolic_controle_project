@@ -1,71 +1,70 @@
-#include "Controller.hpp"
+#include "controller.hpp"
 
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
-Controller::Controller(SymbolicModel model) : model_(std::move(model)) {
-    if (!model_.successors) {
-        throw std::invalid_argument("A transition function is required");
+namespace {
+
+void validateAbstraction(const BoxAbstraction& abstraction) {
+    const Grid& grid = abstraction.G;
+    const Inputs& inputs = abstraction.U;
+    if (grid.numCells <= 0 || inputs.numInputs <= 0 ||
+        abstraction.nCells != grid.numCells ||
+        abstraction.nU != inputs.numInputs) {
+        throw std::invalid_argument("Abstraction dimensions must match Grid and Inputs");
     }
-    states_.insert(model_.states.begin(), model_.states.end());
-    if (states_.size() != model_.states.size()) {
-        throw std::invalid_argument("State identifiers must be unique");
+
+    const auto maxSize = std::numeric_limits<std::size_t>::max();
+    if (static_cast<std::uint64_t>(grid.numCells) >
+        maxSize / static_cast<std::size_t>(inputs.numInputs) / 3) {
+        throw std::invalid_argument("Abstraction dimensions are too large");
     }
-    const std::unordered_set<Action> actionSet(model_.actions.begin(), model_.actions.end());
-    if (actionSet.size() != model_.actions.size()) {
-        throw std::invalid_argument("Action identifiers must be unique");
+    const auto pairs = static_cast<std::size_t>(grid.numCells) * inputs.numInputs;
+    if (abstraction.VALID.size() != pairs ||
+        abstraction.LO.size() != pairs * 3 ||
+        abstraction.HI.size() != pairs * 3) {
+        throw std::invalid_argument("Call BoxAbstraction::build() before controller synthesis");
     }
 }
 
-bool Controller::guarantees(State state, Action action,
-                            const StateSet& target) const {
-    // Do not assume the transition function is deterministic.
-    const std::vector<State> next = model_.successors(state, action);
-    if (next.empty()) return false; // Disabled actions cannot win.
-    for (State successor : next) {
-        if (!states_.count(successor)) {
-            throw std::runtime_error("Transition leaves the model's state set");
-        }
-        if (!target.count(successor)) return false;
-    }
-    return true;
+bool contains(const Grid& grid, State state) {
+    return state >= 0 && state < grid.numCells && state != grid.hors;
 }
 
-StateSet Controller::controllablePredecessor(const StateSet& target,
-                                             const StateSet& domain) const {
+StateSet gridStates(const Grid& grid, const StateSet& candidates) {
     StateSet result;
-    for (State state : model_.states) {
-        if (!domain.count(state)) continue;
-        for (Action action : model_.actions) {
-            if (guarantees(state, action, target)) {
-                result.insert(state);
-                break; // Existence of one safe action is enough.
-            }
-        }
+    for (State state : candidates) {
+        if (contains(grid, state)) result.insert(state);
     }
     return result;
 }
 
-SafetyResult Controller::synthesizeSafety(const StateSet& safe) const {
-    SafetyResult result;
-    // Initial candidates = safe states of the model.
-    for (State state : model_.states) {
-        if (safe.count(state)) result.winningStates.insert(state);
+bool guarantees(const BoxAbstraction& abstraction, State state, Action action,
+                const StateSet& target, std::vector<State>& successors) {
+    abstraction.successeurs(state, action, successors);
+    if (successors.empty()) return false; // Disabled actions cannot win.
+    for (State successor : successors) {
+        // The outside state is losing, even if the caller includes it in target.
+        if (!contains(abstraction.G, successor) || !target.count(successor)) return false;
     }
+    return true;
+}
 
-    // Remove states with no action that preserves the current candidates.
-    while (true) {
-        StateSet next = controllablePredecessor(result.winningStates,
-                                                 result.winningStates);
-        if (next == result.winningStates) break;
-        result.winningStates = std::move(next);
-    }
+} // namespace
 
-    // Extract ALL winning actions (Theorem 2).
-    for (State state : model_.states) {
-        if (!result.winningStates.count(state)) continue;
-        for (Action action : model_.actions) {
-            if (guarantees(state, action, result.winningStates)) {
+PredecessorResult controllablePredecessor(const BoxAbstraction& abstraction,
+                                          const StateSet& target,
+                                          const StateSet& domain) {
+    validateAbstraction(abstraction);
+    PredecessorResult result;
+    // Reuse one buffer for all state/action pairs; do not expand a transition map.
+    std::vector<State> successors;
+    for (State state : domain) {
+        if (!contains(abstraction.G, state)) continue;
+        for (Action action = 0; action < abstraction.U.numInputs; ++action) {
+            if (guarantees(abstraction, state, action, target, successors)) {
+                result.states.insert(state);
                 result.allowedActions[state].push_back(action);
             }
         }
@@ -73,36 +72,56 @@ SafetyResult Controller::synthesizeSafety(const StateSet& safe) const {
     return result;
 }
 
-ReachabilityResult Controller::synthesizeReachability(const StateSet& goal,
-                                                       const StateSet& domain) const {
+SafetyResult synthesizeSafety(const BoxAbstraction& abstraction, const StateSet& safe) {
+    validateAbstraction(abstraction);
+    SafetyResult result;
+    const StateSet safeStates = gridStates(abstraction.G, safe);
+    result.winningStates = safeStates;
+
+    // Algorithm 1 (printed p. 7): R_(k+1) = safe intersect Pre(R_k).
+    while (true) {
+        PredecessorResult predecessor = controllablePredecessor(
+            abstraction, result.winningStates, safeStates);
+        if (predecessor.states == result.winningStates) {
+            // Theorem 2 (printed p. 8): all actions keeping successors in R_*.
+            result.allowedActions = std::move(predecessor.allowedActions);
+            return result;
+        }
+        result.winningStates = std::move(predecessor.states);
+    }
+}
+
+ReachabilityResult synthesizeReachability(const BoxAbstraction& abstraction,
+                                          const StateSet& goal,
+                                          const StateSet& domain) {
+    validateAbstraction(abstraction);
     ReachabilityResult result;
-    for (State state : model_.states) {
-        if (goal.count(state) && domain.count(state)) {
+    StateSet remaining = gridStates(abstraction.G, domain);
+    for (State state : goal) {
+        if (remaining.erase(state)) {
             result.winningStates.insert(state);
             result.rank[state] = 0;
         }
     }
 
     int layer = 0;
+    // Algorithm 2 (printed p. 9): R_(k+1) = R_k union Pre(R_k), within domain.
     while (true) {
-        std::unordered_map<State, Action> newlyWinning;
-        for (State state : model_.states) {
-            if (!domain.count(state) || result.winningStates.count(state)) continue;
-            for (Action action : model_.actions) {
-                if (guarantees(state, action, result.winningStates)) {
-                    newlyWinning.emplace(state, action);
-                    break;
-                }
-            }
-        }
-        if (newlyWinning.empty()) break;
+        // Only inspect states not already winning. Witnesses are computed
+        // against the previous R_k, before adding any states from this layer.
+        PredecessorResult predecessor = controllablePredecessor(
+            abstraction, result.winningStates, remaining);
+        if (predecessor.states.empty()) break;
 
         ++layer;
-        // Commit only AFTER the whole iteration so ranks strictly decrease.
-        for (const auto& [state, action] : newlyWinning) {
-            result.winningStates.insert(state);
-            result.policy[state] = action;
+        for (State state : predecessor.states) {
+            // Theorem 4: choose an action whose successors have smaller ranks.
+            result.policy[state] = predecessor.allowedActions.at(state).front();
             result.rank[state] = layer;
+        }
+        for (State state : predecessor.states) {
+            result.winningStates.insert(state);
+            remaining.erase(state);
         }
     }
     return result;
