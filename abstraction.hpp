@@ -1,11 +1,19 @@
 #pragma once
-
+// Abstraction par boites : meme logique que robot.py, branchee sur Grid / Inputs.
+//
+// CONVENTIONS (compatibles avec le papier)
+//   cellule 0 = "hors de X" (etat puits / sink state)
+//   cellules 1..numCells = cellules valides de la grille
+//   flat interne (0-based) = i0 + n0*(i1 + n1*i2), stocke en 0..numCells-1
+//   index papier = flat + 1
+//   commande: val  = j1 + m1*j2                (u1 varie le plus vite)
 #include <vector>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include "grid.hpp"
 #include "inputs.hpp"
+#include "controller.hpp"             
 
 struct BoxAbstraction {
 
@@ -26,15 +34,18 @@ struct BoxAbstraction {
         : G(g), U(u), nCells(g.numCells), nU(u.numInputs) {}
 
    
-    std::array<int,3> cellule(int64_t flat) const {         //flat -> (i0,i1,i2)
+    // Convert 1-based paper index to (i0,i1,i2) grid coordinates
+    std::array<int,3> cellule(int64_t paperIdx) const {
+        int64_t f = paperIdx - 1;  // back to 0-based internal flat
         std::array<int,3> i;
-        i[0] = (int)(flat % G.n[0]);  flat /= G.n[0];
-        i[1] = (int)(flat % G.n[1]);  flat /= G.n[1];
-        i[2] = (int)flat;
+        i[0] = (int)(f % G.n[0]);  f /= G.n[0];
+        i[1] = (int)(f % G.n[1]);  f /= G.n[1];
+        i[2] = (int)f;
         return i;
     }
+    // Convert (i0,i1,i2) to 1-based paper index
     int64_t flat(int a, int b, int c) const {
-        return a + (int64_t)G.n[0] * (b + (int64_t)G.n[1] * c);
+        return 1 + a + (int64_t)G.n[0] * (b + (int64_t)G.n[1] * c);
     }
 
 
@@ -59,10 +70,10 @@ struct BoxAbstraction {
             uu[k]  = U.concretisation(k);
             dev[k] = demiLargeur(uu[k]);
         }
-
-        #pragma omp parallel for schedule(static)      
+        #pragma omp parallel for schedule(static)
         for (int64_t c = 0; c < nCells; c++) {
-            auto i = cellule(c);
+            // c is 0-based internal index; paper index is c+1
+            auto i = cellule(c + 1);  // cellule expects 1-based paper index
             double ctr[3];
             for (int d = 0; d < 3; d++) ctr[d] = G.lo[d] + (i[d] + 0.5) * G.eta[d];
 
@@ -87,11 +98,12 @@ struct BoxAbstraction {
     }
 
     // ---------- successeurs de (cellule c, commande k) ----------
-    
-    void successeurs(int64_t c, int k, std::vector<int64_t>& out) const {
+    // c is a 1-based paper index (0 = hors)
+    void successeurs(int64_t c, int k, std::vector<int>& out) const {
         out.clear();
-        size_t kk = (size_t)c * nU + k;
-        if (!VALID[kk]) { out.push_back(G.hors); return; }
+        int64_t ci = c - 1;  // convert to 0-based internal index
+        size_t kk = (size_t)ci * nU + k;
+        if (!VALID[kk]) { out.push_back((int)Grid::HORS); return; }  // 0 = hors
         const int16_t* lo = &LO[kk * 3];
         const int16_t* hi = &HI[kk * 3];
         int n2 = G.n[2];
@@ -102,8 +114,9 @@ struct BoxAbstraction {
             for (int b = lo[1]; b <= hi[1]; b++)
                 for (int t = 0; t < w3; t++) {
                     int cc = ((lo[2] + t) % n2 + n2) % n2;
-                    out.push_back(flat(a, b, cc));
+                    out.push_back((int)flat(a, b, cc));  // flat returns 1-based
                 }
     }
 
-};
+
+
