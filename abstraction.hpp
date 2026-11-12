@@ -50,7 +50,7 @@ struct BoxAbstraction {
 
 
     std::array<double,3> demiLargeur(const std::array<double,2>& u) const {
-        double dx0 = G.eta[0]/2, dx1 = G.eta[1]/2, dx2 = G.eta[2]/2;
+        double dx0 = G.cell_size[0]/2, dx1 = G.cell_size[1]/2, dx2 = G.cell_size[2]/2;
         double a = T * std::fabs(u[0]);
         return { dx0 + a*dx2 + T*WMAX,
                  dx1 + a*dx2 + T*WMAX,
@@ -75,7 +75,7 @@ struct BoxAbstraction {
             // c is 0-based internal index; paper index is c+1
             auto i = cellule(c + 1);  // cellule expects 1-based paper index
             double ctr[3];
-            for (int d = 0; d < 3; d++) ctr[d] = G.lo[d] + (i[d] + 0.5) * G.eta[d];
+            for (int d = 0; d < 3; d++) ctr[d] = G.lo[d] + (i[d] + 0.5) * G.cell_size[d];
 
             for (int k = 0; k < nU; k++) {
                 const auto& u = uu[k];
@@ -86,8 +86,8 @@ struct BoxAbstraction {
                 size_t base = ((size_t)c * nU + k) * 3;
                 int lo[3], hi[3];
                 for (int d = 0; d < 3; d++) {
-                    lo[d] = (int)std::floor((img[d] - dev[k][d] - G.lo[d]) / G.eta[d] - EPS);
-                    hi[d] = (int)std::ceil ((img[d] + dev[k][d] - G.lo[d]) / G.eta[d] + EPS) - 1;
+                    lo[d] = (int)std::floor((img[d] - dev[k][d] - G.lo[d]) / G.cell_size[d] - EPS);
+                    hi[d] = (int)std::ceil ((img[d] + dev[k][d] - G.lo[d]) / G.cell_size[d] + EPS) - 1;
                     LO[base + d] = (int16_t)lo[d];
                     HI[base + d] = (int16_t)hi[d];
                 }
@@ -118,5 +118,5 @@ struct BoxAbstraction {
                 }
     }
 
-
+};
 
