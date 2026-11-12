@@ -9,18 +9,18 @@ namespace {
 void validateAbstraction(const BoxAbstraction& abstraction) {
     const Grid& grid = abstraction.G;
     const Inputs& inputs = abstraction.U;
-    if (grid.numCells <= 0 || inputs.numInputs <= 0 ||
+    if (grid.numCells <= 0 || inputs.num_inputs <= 0 ||
         abstraction.nCells != grid.numCells ||
-        abstraction.nU != inputs.numInputs) {
+        abstraction.nU != inputs.num_inputs) {
         throw std::invalid_argument("Abstraction dimensions must match Grid and Inputs");
     }
 
     const auto maxSize = std::numeric_limits<std::size_t>::max();
     if (static_cast<std::uint64_t>(grid.numCells) >
-        maxSize / static_cast<std::size_t>(inputs.numInputs) / 3) {
+        maxSize / static_cast<std::size_t>(inputs.num_inputs) / 3) {
         throw std::invalid_argument("Abstraction dimensions are too large");
     }
-    const auto pairs = static_cast<std::size_t>(grid.numCells) * inputs.numInputs;
+    const auto pairs = static_cast<std::size_t>(grid.numCells) * inputs.num_inputs;
     if (abstraction.VALID.size() != pairs ||
         abstraction.LO.size() != pairs * 3 ||
         abstraction.HI.size() != pairs * 3) {
@@ -62,7 +62,7 @@ PredecessorResult controllablePredecessor(const BoxAbstraction& abstraction,
     std::vector<State> successors;
     for (State state : domain) {
         if (!contains(abstraction.G, state)) continue;
-        for (Action action = 0; action < abstraction.U.numInputs; ++action) {
+        for (Action action = 0; action < abstraction.U.num_inputs; ++action) {
             if (guarantees(abstraction, state, action, target, successors)) {
                 result.states.insert(state);
                 result.allowedActions[state].push_back(action);

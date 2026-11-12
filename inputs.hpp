@@ -8,13 +8,13 @@ struct Inputs{
     array<double,2> hi={1.0,   1.0};
     array<int,2>    m={3, 5};       
     array<double,2> pas;                 
-    int numInputs;
+    int num_inputs;
 
     Inputs() {
-        numInputs=1;
+        num_inputs=1;
         for (int i=0;i<2;i++){
             pas[i] =(hi[i]-lo[i])/(m[i] - 1);
-            numInputs*=m[i];
+            num_inputs*=m[i];
         }
     }
     array<double,2> concretisation(int val) const{
