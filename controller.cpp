@@ -26,10 +26,7 @@
 //  An action whose successor set includes cell 0 (hors / outside)
 //  can never satisfy Post ⊆ target because 0 is never in target.
 // ──────────────────────────────────────────────────────────────
-PredecessorResult controllablePredecessor(const BoxAbstraction& abs,
-                                         const StateSet& target,
-                                         const StateSet& domain)
-{
+PredecessorResult controllablePredecessor(const BoxAbstraction& abs,const StateSet& target,const StateSet& domain){
     if (abs.LO.empty())
         throw std::invalid_argument(
             "controllablePredecessor: abstraction not built (call build() first)");
@@ -38,7 +35,7 @@ PredecessorResult controllablePredecessor(const BoxAbstraction& abs,
     std::vector<int> succs;          // reusable buffer for successors
 
     // Iterate over every cell in the domain
-    for (State s : domain) {
+    for (State s : domain){
         if (s <= 0 || s > abs.nCells)
             continue;                // skip hors and out-of-range indices
 
@@ -53,9 +50,9 @@ PredecessorResult controllablePredecessor(const BoxAbstraction& abs,
                 continue;
 
             bool allInTarget = true;
-            for (int succ : succs) {
-                if (succ == (int)Grid::HORS || target.find((State)succ) == target.end()) {
-                    allInTarget = false;
+            for (int succ:succs){
+                if (succ == (int) Grid::HORS || target.find((State)succ)==target.end()){
+                    allInTarget=false;
                     break;
                 }
             }
@@ -103,12 +100,11 @@ SafetyResult synthesizeSafety(const BoxAbstraction& abs,
     }
 
     // Fixed-point iteration
-    for (;;) {
-        result.iterations++;
+    while(true){
 
+        result.iterations++;
         // Compute Pre(current) restricted to current (domain = current for safety)
         PredecessorResult pre = controllablePredecessor(abs, current, current);
-
         // R_{k+1} = safe ∩ Pre(R_k)
         // Since current ⊆ safe at every step, and Pre is restricted to current,
         // the intersection safe ∩ Pre(R_k) is simply pre.states
@@ -168,11 +164,9 @@ ReachabilityResult synthesizeReachability(const BoxAbstraction& abs,
     for (State s : current) {
         result.rank[s] = 0;
     }
-
     // Fixed-point iteration
-    for (;;) {
+    while(true){
         result.iterations++;
-
         // Compute Pre(current) restricted to domain
         PredecessorResult pre = controllablePredecessor(abs, current, domain);
 
@@ -197,16 +191,13 @@ ReachabilityResult synthesizeReachability(const BoxAbstraction& abs,
             const auto& actions = pre.allowedActions.at(s);
             result.policy[s] = actions.front();
         }
-
         // Check for fixed point
-        if (next.size() == current.size()) {
+        if (next.size() == current.size()){
             // No new states were added — fixed point reached
             result.winningSet = std::move(next);
             break;
         }
-
         current = std::move(next);
     }
-
     return result;
 }
