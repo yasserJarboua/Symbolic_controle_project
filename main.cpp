@@ -1,5 +1,8 @@
 #include "automaton_controller.hpp"
 #include <iostream>
+#include <fstream>
+#include <random>
+#include <cmath>
 
 int main() {
     // ── Build the symbolic abstraction ──────────────────────────────────────
@@ -61,5 +64,77 @@ int main() {
     std::cout << "Winning extended states : " << res.winning.size()       << "\n";
     std::cout << "Initial winning Q0      : " << res.initial_winning.size() << "\n";
 
+    // ── Closed-loop simulation ───────────────────────────────────────────────
+    const int64_t stride = abs.nCells + 1;
+
+    // Returns trajectory as list of {x1, x2, theta} points.
+    // Automaton state ψ is updated each step by reading the current cell's label.
+    // Stops when: final aut state reached, no policy, outside grid, or max_steps.
+    auto simulate = [&](double x1, double x2, double theta,
+                        int max_steps, double dist_w, std::mt19937& rng)
+        -> std::vector<std::array<double, 3>>
+    {
+        std::vector<std::array<double, 3>> traj;
+        traj.push_back({x1, x2, theta});
+
+        int psi = aut.initial_state;
+        std::uniform_real_distribution<double> wdist(-dist_w, dist_w);
+
+        for (int step = 0; step < max_steps; ++step) {
+            State xi = grid.cellIndex({x1, x2, theta});
+            if (xi == Grid::HORS) break;
+
+            int lbl = label_fn(xi);
+            if (lbl < 0) break;
+            int psi_new = aut.delta[psi][lbl];
+            if (psi_new < 0) break;
+            psi = psi_new;
+
+            if (aut.is_final[psi]) break; // goal reached; last recorded point is in R3
+
+            ExtState ext = encodeExt(psi, xi, stride);
+            auto it = res.policy.find(ext);
+            if (it == res.policy.end()) break; // outside winning set
+
+            auto u = inputs.concretisation(it->second);
+
+            x1    += BoxAbstraction::T * u[0] * std::cos(theta) + wdist(rng);
+            x2    += BoxAbstraction::T * u[0] * std::sin(theta) + wdist(rng);
+            theta += BoxAbstraction::T * u[1]                   + wdist(rng);
+
+            while (theta >  PI) theta -= 2.0 * PI;
+            while (theta < -PI) theta += 2.0 * PI;
+
+            traj.push_back({x1, x2, theta});
+        }
+        return traj;
+    };
+
+    std::mt19937 rng(42);
+
+    // Figure 6 — two clean trajectories
+    auto traj1 = simulate(0.5, 4.5, 0.0, 300, 0.0, rng);
+    auto traj2 = simulate(0.5, 4.0, 0.0, 300, 0.0, rng);
+    std::cout << "Traj1 length: " << traj1.size() << "  Traj2 length: " << traj2.size() << "\n";
+
+    {
+        std::ofstream f("trajectories_fig6.csv");
+        f << "traj_id,x1,x2,theta\n";
+        for (auto& p : traj1) f << "1," << p[0] << "," << p[1] << "," << p[2] << "\n";
+        for (auto& p : traj2) f << "2," << p[0] << "," << p[1] << "," << p[2] << "\n";
+    }
+
+    // Figure 7 — 50 noisy trajectories from (6.8, 9, 0)
+    {
+        std::ofstream f("trajectories_fig7.csv");
+        f << "traj_id,x1,x2,theta\n";
+        for (int t = 0; t < 50; ++t) {
+            auto traj = simulate(6.8, 9.0, 0.0, 300, BoxAbstraction::WMAX, rng);
+            for (auto& p : traj)
+                f << (t + 1) << "," << p[0] << "," << p[1] << "," << p[2] << "\n";
+        }
+    }
+
+    std::cout << "Trajectories written to trajectories_fig6.csv and trajectories_fig7.csv\n";
     return 0;
 }
