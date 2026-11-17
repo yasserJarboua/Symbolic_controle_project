@@ -1,13 +1,18 @@
-// Qt replacement for plot.py: draws Figure 6 and Figure 7 from the CSV files
-// written by automata.exe (main.cpp).
+// Qt replacement for plot.py: runs the simulation (automata.exe, built from
+// main.cpp) and draws Figure 6 and Figure 7 from its output.
 //
-//   plot_viewer                 open a window with both figures (tabs)
-//   plot_viewer --save          write figure6.png and figure7.png, no window
-//   plot_viewer --dir PATH      read the CSVs from PATH (default: current dir)
+//   plot_viewer                 run the simulation, then show both figures (tabs)
+//   plot_viewer --save          run the simulation, write figure6.png and figure7.png
+//   plot_viewer --keep-csv      keep the CSV files instead of deleting them
+//
+// automata.exe writes trajectories_fig6.csv / trajectories_fig7.csv; the viewer
+// reads them into memory and then deletes them, so no CSV file is left behind.
 //
 // Needs only Qt Widgets. No Q_OBJECT / moc: signals are connected to lambdas.
 
 #include <QApplication>
+#include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -19,6 +24,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QProcess>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -118,6 +125,14 @@ public:
         return kind_ == Figure6 ? "trajectories_fig6.csv" : "trajectories_fig7.csv";
     }
     QString pngName() const { return kind_ == Figure6 ? "figure6.png" : "figure7.png"; }
+
+    // Clears the data and shows a message in the plot area instead.
+    void setMessage(const QString& msg) {
+        trajs_.clear();
+        ok_ = false;
+        error_ = msg;
+        update();
+    }
 
     bool load(const QString& dir, QString& err) {
         ok_ = readTrajectories(dir + "/" + csvName(), trajs_, err);
@@ -356,45 +371,103 @@ private:
 
 // ---------------------------------------------------------------- main ----
 
+static const char* kCsvFiles[] = {"trajectories_fig6.csv", "trajectories_fig7.csv"};
+
+static void removeCsvFiles(const QString& dir) {
+    for (const char* name : kCsvFiles) QFile::remove(dir + "/" + name);
+}
+
+// Environment for automata.exe. It is built with g++, and the folder that
+// holds the Qt DLLs can also hold other versions of the g++ runtime DLLs
+// (true for the miniforge Qt), which make automata.exe crash at startup. So
+// drop every PATH entry that contains Qt6Core.dll.
+static QProcessEnvironment simulationEnvironment() {
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    QStringList kept;
+    for (const QString& p : env.value("PATH").split(';', Qt::SkipEmptyParts))
+        if (!QFileInfo::exists(QDir(p).filePath("Qt6Core.dll"))) kept << p;
+    env.insert("PATH", kept.join(';'));
+    return env;
+}
+
+// Last non-empty line of a block of process output.
+static QString lastLine(const QByteArray& bytes) {
+    QStringList lines = QString::fromLocal8Bit(bytes).split('\n', Qt::SkipEmptyParts);
+    for (int i = lines.size() - 1; i >= 0; --i)
+        if (!lines[i].trimmed().isEmpty()) return lines[i].trimmed();
+    return QString();
+}
+
 int main(int argc, char** argv) {
 #ifdef _WIN32
     // Built as a GUI program (no console window of its own). When started
     // from a terminal, print messages (e.g. for --save) to that terminal.
-    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+    // (Only if the output is not already redirected to a file or pipe.)
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    if ((h == nullptr || h == INVALID_HANDLE_VALUE) && AttachConsole(ATTACH_PARENT_PROCESS)) {
         freopen("CONOUT$", "w", stdout);
         freopen("CONOUT$", "w", stderr);
     }
 #endif
     QApplication app(argc, argv);
     QStringList args = app.arguments();
-    QString dir = ".";
-    int di = args.indexOf("--dir");
-    if (di >= 0 && di + 1 < args.size()) dir = args[di + 1];
+    // The simulation runs in the folder that holds plot_viewer.exe and automata.exe.
+    const QString dir = QCoreApplication::applicationDirPath();
+    const QString simExe = dir + "/automata.exe";
     const bool saveOnly = args.contains("--save");
+    const bool keepCsv = args.contains("--keep-csv");
     const int pngSize = 825;  // 5.5 in at 150 dpi, as in plot.py
+
+    if (!QFileInfo::exists(simExe)) {
+        QString msg = "automata.exe not found next to plot_viewer.exe. Build it first:\n"
+                      "g++ -std=c++17 -O2 main.cpp automaton_controller.cpp controller.cpp -o automata.exe";
+        if (saveOnly) {
+            QTextStream(stderr) << msg << "\n";
+            return 1;
+        }
+        QMessageBox::critical(nullptr, "Closed-loop trajectories", msg);
+        return 1;
+    }
 
     PlotWidget* fig6 = new PlotWidget(PlotWidget::Figure6);
     PlotWidget* fig7 = new PlotWidget(PlotWidget::Figure7);
     PlotWidget* figs[] = {fig6, fig7};
 
-    QStringList errors;
-    for (PlotWidget* f : figs) {
-        QString err;
-        if (!f->load(dir, err)) errors << err;
-    }
-
-    if (saveOnly) {
-        int rc = 0;
+    // Reads the CSVs written by the simulation into memory, then deletes them.
+    auto loadResults = [&](QStringList& errs) {
         for (PlotWidget* f : figs) {
             QString err;
-            if (!f->load(dir, err)) {
-                QTextStream(stderr) << err << "\n";
-                rc = 1;
-                continue;
+            if (!f->load(dir, err)) errs << err;
+        }
+        if (!keepCsv) removeCsvFiles(dir);
+    };
+
+    if (saveOnly) {
+        QTextStream out(stdout);
+        out << "Running automata.exe (takes about a minute) ...\n";
+        out.flush();
+        removeCsvFiles(dir);  // never plot stale data
+        QProcess proc;
+        proc.setWorkingDirectory(dir);
+        proc.setProcessEnvironment(simulationEnvironment());
+        proc.setProcessChannelMode(QProcess::ForwardedChannels);
+        proc.start(simExe, QStringList());
+        if (!proc.waitForStarted() || !proc.waitForFinished(-1) ||
+            proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+            QTextStream(stderr) << "automata.exe failed.\n";
+            removeCsvFiles(dir);
+            return 1;
+        }
+        QStringList errs;
+        loadResults(errs);
+        int rc = 0;
+        for (const QString& e : errs) { QTextStream(stderr) << e << "\n"; rc = 1; }
+        if (rc == 0) {
+            for (PlotWidget* f : figs) {
+                QString path = dir + "/" + f->pngName();
+                if (f->renderImage(pngSize, pngSize).save(path)) out << "Saved " << path << "\n";
+                else { QTextStream(stderr) << "Could not write " << path << "\n"; rc = 1; }
             }
-            QString out = dir + "/" + f->pngName();
-            if (f->renderImage(pngSize, pngSize).save(out)) QTextStream(stdout) << "Saved " << out << "\n";
-            else { QTextStream(stderr) << "Could not write " << out << "\n"; rc = 1; }
         }
         delete fig6;
         delete fig7;
@@ -411,10 +484,15 @@ int main(int argc, char** argv) {
     layout->addWidget(tabs);
 
     QHBoxLayout* buttons = new QHBoxLayout;
-    QPushButton* reload = new QPushButton("Reload CSV");
+    QProgressBar* busy = new QProgressBar;
+    busy->setRange(0, 0);  // indeterminate
+    busy->setMaximumWidth(160);
+    busy->setTextVisible(false);
+    QPushButton* rerun = new QPushButton("Run simulation again");
     QPushButton* save = new QPushButton("Save PNGs");
+    buttons->addWidget(busy);
     buttons->addStretch();
-    buttons->addWidget(reload);
+    buttons->addWidget(rerun);
     buttons->addWidget(save);
     layout->addLayout(buttons);
     win.setCentralWidget(central);
@@ -422,14 +500,55 @@ int main(int argc, char** argv) {
     for (PlotWidget* f : figs)
         f->onStatus = [&win](const QString& msg) { win.statusBar()->showMessage(msg); };
 
-    QObject::connect(reload, &QPushButton::clicked, [&]() {
-        QStringList errs;
-        for (PlotWidget* f : figs) {
-            QString err;
-            if (!f->load(dir, err)) errs << err;
-        }
-        win.statusBar()->showMessage(errs.isEmpty() ? "Reloaded." : errs.join("  "), 5000);
+    QProcess proc;
+    proc.setWorkingDirectory(dir);
+    proc.setProcessEnvironment(simulationEnvironment());
+    QElapsedTimer clock;
+
+    auto setRunning = [&](bool running) {
+        busy->setVisible(running);
+        rerun->setEnabled(!running);
+        save->setEnabled(!running);
+    };
+
+    auto startSimulation = [&]() {
+        removeCsvFiles(dir);  // never plot stale data
+        for (PlotWidget* f : figs)
+            f->setMessage("Running the simulation (automata.exe)...\nThis takes about a minute.");
+        setRunning(true);
+        win.statusBar()->showMessage("Running automata.exe ...");
+        clock.start();
+        proc.start(simExe, QStringList());
+    };
+
+    QObject::connect(&proc, &QProcess::readyReadStandardOutput, [&]() {
+        QString line = lastLine(proc.readAllStandardOutput());
+        if (!line.isEmpty()) win.statusBar()->showMessage("automata.exe: " + line);
     });
+    QObject::connect(&proc, &QProcess::errorOccurred, [&](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        setRunning(false);
+        for (PlotWidget* f : figs) f->setMessage("Could not start automata.exe.");
+        win.statusBar()->showMessage("Could not start automata.exe");
+    });
+    QObject::connect(&proc, &QProcess::finished, [&](int code, QProcess::ExitStatus status) {
+        setRunning(false);
+        double secs = clock.elapsed() / 1000.0;
+        if (status != QProcess::NormalExit || code != 0) {
+            removeCsvFiles(dir);
+            QString err = lastLine(proc.readAllStandardError());
+            for (PlotWidget* f : figs) f->setMessage("automata.exe failed.\n" + err);
+            win.statusBar()->showMessage("automata.exe failed (exit code " + QString::number(code) + ")");
+            return;
+        }
+        QStringList errs;
+        loadResults(errs);
+        win.statusBar()->showMessage(errs.isEmpty()
+            ? QString("Simulation finished in %1 s.").arg(secs, 0, 'f', 1)
+            : errs.join("  "));
+    });
+
+    QObject::connect(rerun, &QPushButton::clicked, startSimulation);
     QObject::connect(save, &QPushButton::clicked, [&]() {
         QStringList saved;
         for (PlotWidget* f : figs) {
@@ -439,8 +558,14 @@ int main(int argc, char** argv) {
         win.statusBar()->showMessage("Saved " + saved.join(", "), 5000);
     });
 
-    if (!errors.isEmpty()) win.statusBar()->showMessage(errors.join("  "));
-    win.resize(640, 720);
+    win.resize(640, 740);
     win.show();
-    return app.exec();
+    startSimulation();
+    int rc = app.exec();
+    if (proc.state() != QProcess::NotRunning) {  // window closed mid-run
+        proc.kill();
+        proc.waitForFinished(3000);
+        removeCsvFiles(dir);
+    }
+    return rc;
 }
