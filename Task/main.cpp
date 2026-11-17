@@ -25,9 +25,9 @@ int main() {
     aut.is_final      = {false, false, false, true, false};
     //                   label: 0  1  2  3   4
     aut.delta = {
-        {0, 1, 2, -1,  4},  // a: none→a, R1→b, R2→c, R3→dead, R4→e(sink)
-        {1, 1, 1,  3,  4},  // b: none→b, R1→b, R2→b, R3→d,    R4→e
-        {2, 2, 2,  3,  4},  // c: none→c, R1→c, R2→c, R3→d,    R4→e
+        {0, 1, 2, 0,  4},  // a: none→a, R1→b, R2→c, R3→dead, R4→e(sink)
+        {1, 1, 4,  3,  4},  // b: none→b, R1→b, R2→b, R3→d,    R4→e
+        {2, 4, 2,  3,  4},  // c: none→c, R1→c, R2→c, R3→d,    R4→e
         {3, 3, 3,  3,  3},  // d (final): stay
         {4, 4, 4,  4,  4},  // e (sink):  stay
     };
