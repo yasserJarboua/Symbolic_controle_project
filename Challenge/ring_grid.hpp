@@ -10,7 +10,7 @@
 //
 // RoomGrid / RoomInputs describe ONE room and are all the factored method needs.
 // RingGrid / RingInputs describe the monolithic model (10^N states, 3^N inputs)
-// and are only used by the explicit and matrix-free engines.
+// and are only used by the explicit engine.
 
 #include <array>
 #include <cstdint>

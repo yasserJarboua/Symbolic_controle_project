@@ -26,8 +26,8 @@
 // It is decentralised: heater i only needs the cells of rooms i−1, i, i+1.
 //
 // LIMIT. If some triple has an empty mask, R_1 is no longer a product set and
-// the lemma cannot be applied again: `full` is false and the explicit or
-// matrix-free engine must be used instead.
+// the lemma cannot be applied again: `full` is false and the explicit engine
+// must be used instead.
 
 #include <array>
 #include <cstdint>

@@ -8,7 +8,8 @@ cell `0` = `HORS`, and grid cells numbered from 1.
 
 `[17, 22]^N` is certified safe for **every N ≥ 3**, with **100 %** of the `10^N`
 symbolic states controllable, after **1 iteration** of Algorithm 1. Synthesis
-takes **about 10 µs** and about 5 MB of memory, whatever N is.
+takes **about 10 µs** and about 5 MB of memory, whatever N is (tested up to
+N = 2,147,483,647, the largest value of a C++ `int`).
 
 ## The method in short
 
@@ -40,7 +41,6 @@ every coefficient is ≥ 0, so the system is monotone. As a result:
 | `factored_controller.hpp/.cpp` | `FactoredSafetyResult`, `synthesizeFactoredSafety`, `controllableFraction` (transfer matrix), `exportController` |
 | `ring_abstraction.hpp` | `RingAbstraction`: explicit tables with the same interface as Task's `BoxAbstraction` (N ≤ 5) |
 | `explicit_controller.hpp/.cpp` | Task's Algorithm 1 (`controllablePredecessor`, `synthesizeSafety`) for `RingAbstraction`, reusing `Task/controller.hpp` types |
-| `matrix_free.hpp/.cpp` | `BitStateSet`, `synthesizeSafetyMatrixFree`: monolithic fixed point over all 10^N states with one bit per state and no stored transitions (N ≤ 11) |
 | `metrics.hpp` | `Timer`, `peakMemoryMB`, `CompetitionRow`, `printReport` |
 | `main.cpp` | Command line |
 | `build.bat` | Builds `challenge.exe` |
@@ -53,40 +53,38 @@ On Windows with MSYS2 (`C:\msys64\ucrt64\bin\g++.exe`), run:
 build.bat
 ```
 
-Or with g++ directly, from this folder:
+Or with g++ directly, from this folder (with `C:\msys64\ucrt64\bin` on PATH):
 
 ```sh
-g++ -std=c++17 -O3 -march=native -fopenmp -static -I. local_table.cpp factored_controller.cpp explicit_controller.cpp matrix_free.cpp main.cpp -o challenge.exe
+g++ -std=c++17 -O3 -march=native -fopenmp -static -I. local_table.cpp factored_controller.cpp explicit_controller.cpp main.cpp -o challenge.exe
 ```
 
-`-fopenmp` parallelises the explicit and matrix-free engines; leaving it out gives
-a sequential build. `-static` makes the executable run outside the MSYS2 shell.
+`-fopenmp` parallelises the construction of the explicit tables; leaving it out
+gives a sequential build. `-static` makes the executable run outside the MSYS2 shell.
 
 ## Running with different N
 
-There are three engines. All of them compute the same symbolic model and the same R*.
+There are two engines. Both compute the same symbolic model and the same R*.
 
 | Engine | Command | Valid N | Use |
 |---|---|---|---|
 | factored | `challenge factored 3 4 5 10 100 1000` | any N ≥ 3 | Competition entry: largest N, fastest |
 | explicit | `challenge explicit 4` | 3 – 5 | Task's Algorithm 1 on stored tables, as in the course |
-| matrix-free | `challenge matrixfree 9 [threads]` | 3 – 11 | Enumerates every one of the 10^N states |
 
 Other commands:
 
 ```sh
 challenge factored                      # default list N = 3..10, 20, 50, 100, 1000
 challenge table controller.txt          # print the local table, export the controller
-challenge report 9                      # full table: factored + explicit + matrix-free up to N=9
+challenge report 5                      # full table: factored + explicit up to N = 5 (default 4)
 ```
 
 Every command prints the quantities slide 16 asks for: `T_abs`, `T_ctrl`,
 iterations, peak memory and the percentage of controllable states.
 
-### Memory and time limits per engine
+### Memory limits per engine
 
 - **explicit:** tables take `10^N · 3^N · (2N+1)` bytes. About 375 MB at N = 5; N = 6 would need about 9 GB.
-- **matrix-free:** one bit per state, `10^N / 8` bytes: 125 MB at N = 9, 1.25 GB at N = 10, 12.5 GB at N = 11.
 - **factored:** constant (3000-entry table). Counting with the transfer matrix costs `O(100³ log N)`.
 
 ## Measured results
@@ -95,24 +93,19 @@ Windows 11, g++ 15 `-O3 -fopenmp`, all threads. Peak memory is for the whole pro
 
 | engine | N | T_abs | T_ctrl | iterations | peak memory | controllable |
 |---|---|---|---|---|---|---|
-| factored | 3 … 100 000 | ~9 µs | ~2 µs | 1 | 5.4 MB | 100 % |
+| factored | 3 … 2,147,483,647 | ~9 µs | ~2 µs | 1 | 5.4 MB | 100 % |
 | explicit | 4 | 8.7 ms | 140 ms | 1 | 19 MB | 100 % |
 | explicit | 5 | 337 ms | 8.8 s | 1 | 376 MB | 100 % |
-| matrix-free | 6 | 11 µs | 13 ms | 1 | 5 MB | 100 % |
-| matrix-free | 7 | 15 µs | 99 ms | 1 | 6 MB | 100 % |
-| matrix-free | 8 | 10 µs | 1.05 s | 1 | 17 MB | 100 % |
-| matrix-free | 9 | 10 µs | 12.3 s | 1 | 124 MB | 100 % |
 
 ## Limits
 
 - The factored engine is exact when no triple has an empty mask, which is the
-  case for the competition instance. Otherwise it prints a warning, and
-  `matrixfree` (general path) gives the exact R*.
+  case for the competition instance. Otherwise it prints a warning, and only
+  the explicit engine (N ≤ 5) gives the exact R*.
 - The guarantee holds for the model as given on the slides: no disturbance term,
   and each heater reads the cells of its own room and its two neighbours.
 - Ask your instructor whether a factored certificate counts as a "certified N".
-  If not, the matrix-free rows (up to N = 10 or 11, depending on RAM) are the
-  monolithic answer.
+  If not, the explicit rows (up to N = 5) are the monolithic answer.
 
 Reference: A. Girard, P.-J. Meyer, A. Saoud, *Approches symboliques pour le
 contrôle des systèmes non linéaires*, Techniques de l'Ingénieur S7467 (2024):

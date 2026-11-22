@@ -67,7 +67,7 @@ inline double peakMemoryMB() {
 //  CompetitionRow — one line of the report
 // ──────────────────────────────────────────────────────────────
 struct CompetitionRow {
-    std::string engine;            // "factored", "explicit" or "matrix-free"
+    std::string engine;            // "factored" or "explicit"
     int         N = 0;
     double      Tabs = 0;          // seconds
     double      Tctrl = 0;         // seconds

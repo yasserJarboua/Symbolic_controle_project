@@ -2,9 +2,8 @@
 //
 //   challenge factored [N ...]               factored engine, any N (default list below)
 //   challenge explicit N                     explicit tables + Task's Algorithm 1, N = 3..5
-//   challenge matrixfree N [threads]         monolithic over all 10^N states, N = 3..11
 //   challenge table [file]                   print the local table, export the controller
-//   challenge report [maxMatrixFreeN]        full competition table
+//   challenge report [maxExplicitN]          full competition table
 //
 // Every command prints T_abs, T_ctrl, iterations, peak memory and the
 // percentage of controllable states (the quantities asked on slide 16).
@@ -19,7 +18,6 @@
 #include "explicit_controller.hpp"
 #include "factored_controller.hpp"
 #include "local_table.hpp"
-#include "matrix_free.hpp"
 #include "metrics.hpp"
 #include "ring_abstraction.hpp"
 #include "ring_grid.hpp"
@@ -32,9 +30,8 @@ void usage() {
         "usage:\n"
         "  challenge factored [N ...]              factored engine, any N >= 3\n"
         "  challenge explicit N                    explicit tables + Algorithm 1 (N = 3..5)\n"
-        "  challenge matrixfree N [threads]        all 10^N states, bitset (N = 3..11)\n"
         "  challenge table [controller.txt]        local table + controller export\n"
-        "  challenge report [maxMatrixFreeN]       competition table (default 8)\n");
+        "  challenge report [maxExplicitN]         competition table (explicit up to N, default 4)\n");
 }
 
 int toInt(const char* s) { return std::atoi(s); }
@@ -57,7 +54,7 @@ CompetitionRow runFactored(const RingParams& p, int N, int reps = 101) {
     row.peakMB = peakMemoryMB();
     if (!R.full)
         std::printf("warning: %zu blocked triple(s); the factored result is only an upper "
-                    "bound (|R_1|), use 'matrixfree' for the exact R*.\n", R.blockedTriples.size());
+                    "bound (|R_1|), use 'explicit' (N <= 5) for the exact R*.\n", R.blockedTriples.size());
     return row;
 }
 
@@ -88,28 +85,6 @@ CompetitionRow runExplicit(const RingParams& p, int N) {
     return row;
 }
 
-// Matrix-free engine: implicit transitions + one bit per state.
-CompetitionRow runMatrixFree(const RingParams& p, int N, int threads) {
-    const LocalTable L = buildLocalTable(p);
-    long double states = 1;
-    for (int i = 0; i < N; ++i) states *= kND;
-    std::printf("matrix-free N=%d: allocating %.1f MB for the state bitset...\n",
-                N, (double)(states / 8 / 1048576.0L));
-    std::fflush(stdout);
-
-    const MatrixFreeResult M = synthesizeSafetyMatrixFree(L, N, threads);
-
-    CompetitionRow row;
-    row.engine = "matrix-free";
-    row.N = N;
-    row.Tabs = L.buildSeconds;    // the only "abstraction" step: the local table
-    row.Tctrl = M.seconds;        // fused successor computation + fixed point
-    row.iterations = M.passes;
-    row.controllablePct = 100.0L * (long double)M.controllable / (long double)M.total;
-    row.peakMB = peakMemoryMB();
-    return row;
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -135,13 +110,6 @@ int main(int argc, char** argv) {
             return 0;
         }
 
-        // ── matrix-free ──────────────────────────────────────────────────
-        if (cmd == "matrixfree" && argc >= 3) {
-            const int threads = argc >= 4 ? toInt(argv[3]) : 0;
-            printReport({runMatrixFree(p, toInt(argv[2]), threads)});
-            return 0;
-        }
-
         // ── table ────────────────────────────────────────────────────────
         if (cmd == "table") {
             const LocalTable L = buildLocalTable(p);
@@ -159,11 +127,10 @@ int main(int argc, char** argv) {
 
         // ── report ───────────────────────────────────────────────────────
         if (cmd == "report") {
-            const int maxMF = argc >= 3 ? toInt(argv[2]) : 8;
+            const int maxExplicit = argc >= 3 ? toInt(argv[2]) : 4;
             std::vector<CompetitionRow> rows;
             for (int N : {3, 4, 5, 6, 7, 8, 10, 100, 1000}) rows.push_back(runFactored(p, N));
-            for (int N = 3; N <= 4; ++N) rows.push_back(runExplicit(p, N));
-            for (int N = 3; N <= maxMF; ++N) rows.push_back(runMatrixFree(p, N, 0));
+            for (int N = 3; N <= maxExplicit; ++N) rows.push_back(runExplicit(p, N));
             printReport(rows);
             return 0;
         }
