@@ -1,214 +1,119 @@
 # Challenge: temperature regulation in a circular building
 
-Symbolic safety-controller synthesis for the N-room ring (slides 14–16 of
-`Symbolic_control_project.pdf`), with the fixed model, safe set and granularity
-(`nd = 10`, `nu = 3`).
+Symbolic safety controller for the N-room ring (project slides 14–16), written
+in C++17 in the style of the `Task/` project: plain structs and free functions,
+cell `0` = `HORS`, and grid cells numbered from 1.
 
 ## Result
 
-**The safe set `[17, 22]^N` is certified for every `N >= 3`, with 100 % of the
-`10^N` symbolic states controllable, in about 10 microseconds total
-(`T_abs + T_ctrl`, C++; 0.4 ms in Python) and under 5 MB, independent of N.**
+`[17, 22]^N` is certified safe for **every N ≥ 3**, with **100 %** of the `10^N`
+symbolic states controllable, after **1 iteration** of Algorithm 1. Synthesis
+takes **about 10 µs** and about 5 MB of memory, whatever N is.
 
-The maximal (most permissive) safety controller is a 1000-entry table: each
-heater chooses from a set of allowed inputs that depends only on its own cell
-and its two neighbours' cells.
+## The method in short
 
-This is not an approximation. It is the same abstraction and the same
-fixed point as the monolithic method, stored in factored form. The explicit
-engines in this folder build the monolithic model independently and agree
-with it for every N they can reach.
+Room i's next temperature depends only on `(T_{i−1}, T_i, T_{i+1}, u_i)`, and
+every coefficient is ≥ 0, so the system is monotone. As a result:
 
-If the monolithic abstraction must be enumerated state by state instead, the
-C++ explicit engine does that up to N = 11 (see the benchmark).
-
-## Why the curse of dimensionality does not apply here
-
-Write the dynamics of room i as
-
-    T_i+ = c(u_i) T_i + α (T_{i-1} + T_{i+1}) + k(u_i)
-    c(u) = 1 − 2α − β − γu = 0.055, 0.028, 0.001   for u = 0, 0.3, 0.6
-    k(u) = β Te + γ Th u  = −0.045, 1.305, 2.655
-
-**1. The abstraction is a product of identical local tables.**
-All coefficients are non-negative, so the system is monotone and the reach set
-of a cell `[q_lo, q_hi]` under input u is tightly enclosed by the box
-`[f(q_lo, u), f(q_hi, u)]`. Component i of that box depends only on
-`(q_{i-1}, q_i, q_{i+1}, u_i)`. The set of cells meeting a box is the product
-of the per-room cell ranges, so
-
-    Post(q, u) = ∏_i δ(q_{i-1}, q_i, q_{i+1}, u_i)
-
-and by ring symmetry one table δ with `10³ × 3 = 3000` entries is the entire
-transition relation of the `10^N`-state, `3^N`-input abstraction, for any N.
-
-**2. The safety fixed point converges at the first iteration.**
-Start from `W0 = Q` (all cells). `Post(q, u) ⊆ Q` holds iff every room's
-interval stays in `[17, 22]`, and each room has its own input, so
-
-    W1 = { q : mask(q_{i-1}, q_i, q_{i+1}) ≠ ∅ for all i },
-    mask(a, b, c) = { u : δ(a, b, c, u) is safe }.
-
-Exhaustive check: `mask` is non-empty for all 1000 triples. Any ring with
-`N >= 3` only ever presents triples from this set, hence `W1 = Q = W0`: the
-maximal controlled invariant set is the whole grid and the maximal controller
-is `C(q) = ∏_i mask(q_{i-1}, q_i, q_{i+1})`. The 1000-triple check is the
-certificate, and it does not mention N.
-
-**3. Independent analytic confirmation.**
-With `u_i = 0.3` everywhere, `T_i+ = 0.028 T_i + 0.45 (T_{i-1} + T_{i+1}) + 1.305`.
-The coefficients are non-negative and sum to 0.928, so `[17, 22]^N` maps into
-`[0.928·17 + 1.305, 0.928·22 + 1.305]^N = [17.081, 21.721]^N`. The constant
-input 0.3 is always in the mask; the synthesized controller is strictly more
-permissive (e.g. it allows heaters off whenever the neighbours are warm
-enough).
-
-**Optimality.** Certified N is unbounded and the controllable fraction is
-100 %, so neither can be improved. The time is a constant of about 10
-microseconds in C++.
-
-## Exact arithmetic
-
-Transitions are decided in integer arithmetic (everything scaled by the common
-denominator 1000 in cell units), never in floating point. This matters: for
-example `T_i = 19`, `T_{i-1} + T_{i+1} = 40`, `u = 0` gives exactly `19.0`, a
-cell boundary. Cells are closed as on the slides, so a bound on a boundary
-reaches both adjacent cells (the conservative choice).
+1. **Abstraction.** A local table `delta[a][b][c][k]` (10 × 10 × 10 × 3 entries)
+   gives the successor cells of one room. It is computed from the lowest and
+   highest corners of the cell triple, in exact integer arithmetic. The
+   transition function of the full model is the product of these local ranges:
+   `g(ξ, σ) = Π_i delta[ξ_{i−1}][ξ_i][ξ_{i+1}][σ_i]`, or `HORS` if a room leaves
+   [17, 22].
+2. **Synthesis.** For a product target set, Pre splits room by room:
+   `∃σ ∀i ⇔ ∀i ∃σ_i`. Starting from `R_0 = Q_s`, each triple gets its allowed
+   inputs, `mask(a,b,c) = {k : delta[a][b][c][k] is not OUT}`. No mask is empty,
+   so `Pre(R_0) = R_0`: the fixed point is reached in 1 iteration, for every N.
+3. **Controller (Theorem 2).** `H(ξ) = Π_i mask(ξ_{i−1}, ξ_i, ξ_{i+1})`. It is
+   decentralised: heater i only needs the cells of rooms i−1, i and i+1.
+   The constant input u = 0.3 is always allowed, since it maps [17, 22]^N into
+   [17.08, 21.72]^N.
 
 ## Files
 
-| file | role |
+| File | Contents |
 |---|---|
-| `challenge.cpp` | C++ implementation of both engines (the competition entry) |
-| `model.py` | parameters, exact integer dynamics, local table δ |
-| `compositional.py` | factored abstraction + synthesis, Python reference |
-| `explicit.py` | monolithic baseline in numpy; general fixed point, also for arbitrary safe subsets of the grid; stores a witness input per state |
-| `controller.py` | concrete controller (`min` / `max` / `random` admissible input) and closed-loop simulation |
-| `run_competition.py` | Python benchmark; writes `results.md`, `results.json` |
-| `test_challenge.py`, `test_cpp.py` | tests of the Python engines; cross-checks of C++ against Python |
+| `ring_model.hpp` | `RingParams` (constants + exact integer coefficients), `roomNextCellUnits`, `isMonotone` |
+| `ring_grid.hpp` | `RoomGrid`, `RingGrid` (encode/decode of states), `RoomInputs`, `RingInputs` (decode of joint inputs) |
+| `local_table.hpp/.cpp` | `LocalEntry`, `LocalTable`, `buildLocalTable`: the factored abstraction |
+| `factored_controller.hpp/.cpp` | `FactoredSafetyResult`, `synthesizeFactoredSafety`, `controllableFraction` (transfer matrix), `exportController` |
+| `ring_abstraction.hpp` | `RingAbstraction`: explicit tables with the same interface as Task's `BoxAbstraction` (N ≤ 5) |
+| `explicit_controller.hpp/.cpp` | Task's Algorithm 1 (`controllablePredecessor`, `synthesizeSafety`) for `RingAbstraction`, reusing `Task/controller.hpp` types |
+| `matrix_free.hpp/.cpp` | `BitStateSet`, `synthesizeSafetyMatrixFree`: monolithic fixed point over all 10^N states with one bit per state and no stored transitions (N ≤ 11) |
+| `metrics.hpp` | `Timer`, `peakMemoryMB`, `CompetitionRow`, `printReport` |
+| `main.cpp` | Command line |
+| `build.bat` | Builds `challenge.exe` |
 
-    g++ -O3 -march=native -std=c++17 -pthread -static challenge.cpp -o challenge
+## Build
 
-    challenge factored                 # certificate for every N
-    challenge explicit 10              # enumerate all 10^10 states (matrix-free)
-    challenge explicit 8 --store       # materialise the transition tables first
-    python test_challenge.py           # Python tests (~50 s)
-    python test_cpp.py                 # C++ against Python
+On Windows with MSYS2 (`C:\msys64\ucrt64\bin\g++.exe`), run:
 
-The Python side needs Python 3 and numpy.
+```bat
+build.bat
+```
 
-### The C++ explicit engine
+Or with g++ directly, from this folder:
 
-- **Matrix-free by default.** Successor boxes are recomputed on demand from the
-  integer dynamics; the only large array is the safe set, one bit per state.
-  `T_abs` and `T_ctrl` are then a single fused pass, reported as `T_ctrl`.
-- **`--store`** materialises the transition tables first (3N bytes per state),
-  so `T_abs` and `T_ctrl` are measured separately. Memory limits this to N = 8.
-- **Incremental sweep.** States are visited in odometer order; moving to the
-  next state changes the last digit, so only three rooms' successors are
-  recomputed, not N.
-- **Parallel, in place.** Threads apply the safety operator directly on the
-  shared atomic bitset. Removals in any order converge to the same greatest
-  fixed point, so no second copy of the set is needed.
-- It handles the general case too (`--w0 FILE` restricts the safe set), where
-  it enumerates joint inputs and checks every cell of the successor box.
+```sh
+g++ -std=c++17 -O3 -march=native -fopenmp -static -I. local_table.cpp factored_controller.cpp explicit_controller.cpp matrix_free.cpp main.cpp -o challenge.exe
+```
 
-## Benchmark
+`-fopenmp` parallelises the explicit and matrix-free engines; leaving it out gives
+a sequential build. `-static` makes the executable run outside the MSYS2 shell.
 
-Windows 11, 14 logical cores, 31 GB RAM, g++ 15.2 `-O3 -march=native`.
-Peak memory is the peak resident set of the process.
+## Running with different N
 
-**Factored engine (any N):**
+There are three engines. All of them compute the same symbolic model and the same R*.
 
-| implementation | T_abs | T_ctrl | total | iterations | peak memory | controllable |
-|---|---|---|---|---|---|---|
-| C++ | 7 µs | 2.5 µs | ~10 µs | 1 | 4.5 MB | 100 % |
-| Python | 0.32 ms | 0.04 ms | 0.36 ms | 1 | 30 MB | 100 % |
-
-Timings are medians (2001 runs in C++, 21 in Python). The Python engine was
-run for N from 3 to 10^6 with the same timings; see `results.md`.
-
-**Explicit engine, C++, 14 threads, matrix-free:**
-
-| N | symbolic states | total time | passes | peak memory | controllable |
-|---|---|---|---|---|---|
-| 3 | 10^3 | 1.9 ms | 1 | 5 MB | 100 % |
-| 4 | 10^4 | 3.0 ms | 1 | 5 MB | 100 % |
-| 5 | 10^5 | 7.4 ms | 1 | 5 MB | 100 % |
-| 6 | 10^6 | 17 ms | 1 | 5 MB | 100 % |
-| 7 | 10^7 | 65 ms | 1 | 6 MB | 100 % |
-| 8 | 10^8 | 0.51 s | 1 | 17 MB | 100 % |
-| 9 | 10^9 | 3.8 s | 1 | 124 MB | 100 % |
-| 10 | 10^10 | 41 s | 1 | 1197 MB | 100 % |
-| 11 | 10^11 | 476 s | 1 | 11926 MB | 100 % |
-
-On one thread N = 8 takes 3.8 s, so 14 threads give about 7×.
-
-**Explicit engine with stored transition tables (`--store`), C++ against Python:**
-
-| N | C++ T_abs | C++ T_ctrl | C++ memory | Python T_abs | Python T_ctrl | Python memory |
-|---|---|---|---|---|---|---|
-| 3 | 2.2 ms | 3.2 ms | 5 MB | 1.6 ms | 0.24 ms | 30 MB |
-| 4 | 2.4 ms | 1.7 ms | 5 MB | 7.1 ms | 1.4 ms | 33 MB |
-| 5 | 8.7 ms | 2.3 ms | 6 MB | 143 ms | 10 ms | 67 MB |
-| 6 | 31 ms | 4.8 ms | 22 MB | 1.66 s | 113 ms | 476 MB |
-| 7 | 0.18 s | 19 ms | 206 MB | 19.6 s | 1.38 s | 1365 MB |
-| 8 | 2.1 s | 0.11 s | 2306 MB | not run | not run | about 5 GB |
-
-Python is single-threaded. At N = 3 and 4 the C++ times are dominated by
-starting 14 threads.
-
-Closed-loop simulations of the concrete system (Python; random, coldest,
-hottest and mixed-corner initial states; least-heating, most-heating and
-random admissible policies) stay inside `[17, 22]` for every N tried, up to
-one million rooms.
-
-## Tests
-
-`test_challenge.py` (11 tests, all passing):
-
-- local table against an independent `Fraction` implementation of the slide formula;
-- the exact boundary case above;
-- corner images bound random points of each cell (monotonicity);
-- factored controller equals the explicit engine's controller, state by state, for N = 3, 4, 5;
-- N = 3 against a brute-force fixed point that enumerates all 27 joint inputs and every successor cell;
-- general fixed-point path against that brute force on five restricted safe sets (e.g. 788 safe cells → 341 controllable in 10 iterations), including a check that the stored witness input is safe;
-- parameter variants (no 0.3 input, `Te = −30`, `Th = 30`, weak inputs);
-- closed-loop simulation for N = 3 … 1000, and an exact rational closed loop for N = 3;
-- the analytic certificate of point 3.
-
-`test_cpp.py` (3 tests, all passing):
-
-- the C++ factored mask table is identical to the Python one;
-- the C++ explicit engine returns the full grid for N = 3 … 6 in matrix-free, stored and single-thread modes;
-- on restricted safe sets (N = 3, 4, 5) its fixed point equals the Python one bit for bit, in all three modes.
-
-## Complexity
-
-| | factored | explicit, matrix-free (C++) | explicit, stored |
+| Engine | Command | Valid N | Use |
 |---|---|---|---|
-| time, this instance | `O(nd³ · nu)` | `O(nd^N)` amortised (three rooms per state) | `O(nd^N · N · nu)` |
-| time per pass, general case | not applicable | `O(nd^N · nu^N · 2^N · N)` worst case | same |
-| memory | `O(nd³ · nu)` | `nd^N / 8` bytes | `3N · nd^N` bytes |
-| controller lookup, per step | `O(N)` | `O(N)` | `O(N)` |
+| factored | `challenge factored 3 4 5 10 100 1000` | any N ≥ 3 | Competition entry: largest N, fastest |
+| explicit | `challenge explicit 4` | 3 – 5 | Task's Algorithm 1 on stored tables, as in the course |
+| matrix-free | `challenge matrixfree 9 [threads]` | 3 – 11 | Enumerates every one of the 10^N states |
 
-## Limitations
+Other commands:
 
-- The factored engine proves the result only when no neighbour triple is
-  blocked, which is the case for the competition instance. For other
-  parameters or safe sets where the first pass removes states, the fixed
-  point is no longer a product; the engine reports `full = false` and the
-  explicit engine must be used. Its general path is exponential in N per
-  state (all joint inputs, all box cells) and is practical only for small N;
-  a BDD/MDD fixed point over the factored relation would be the next step.
-- The explicit C++ engine is limited by the bitset: N = 11 needs about 12 GB,
-  N = 12 would need 125 GB.
-- The C++ engine does not store a witness input per state in the general
-  case (the Python one does). On the competition instance the controller is
-  the local mask table, which `challenge factored --export FILE` writes.
-- The guarantee is for the model as given: no disturbance term, exact cell
-  measurement of each room and its two neighbours.
-- "Abstraction time" for the factored engine is the time to build δ. If the
-  competition requires the monolithic transition relation to be materialised,
-  the `--store` rows are the relevant ones (N = 8); if enumerating every state
-  is enough, the matrix-free rows are.
+```sh
+challenge factored                      # default list N = 3..10, 20, 50, 100, 1000
+challenge table controller.txt          # print the local table, export the controller
+challenge report 9                      # full table: factored + explicit + matrix-free up to N=9
+```
+
+Every command prints the quantities slide 16 asks for: `T_abs`, `T_ctrl`,
+iterations, peak memory and the percentage of controllable states.
+
+### Memory and time limits per engine
+
+- **explicit:** tables take `10^N · 3^N · (2N+1)` bytes. About 375 MB at N = 5; N = 6 would need about 9 GB.
+- **matrix-free:** one bit per state, `10^N / 8` bytes: 125 MB at N = 9, 1.25 GB at N = 10, 12.5 GB at N = 11.
+- **factored:** constant (3000-entry table). Counting with the transfer matrix costs `O(100³ log N)`.
+
+## Measured results
+
+Windows 11, g++ 15 `-O3 -fopenmp`, all threads. Peak memory is for the whole process.
+
+| engine | N | T_abs | T_ctrl | iterations | peak memory | controllable |
+|---|---|---|---|---|---|---|
+| factored | 3 … 100 000 | ~9 µs | ~2 µs | 1 | 5.4 MB | 100 % |
+| explicit | 4 | 8.7 ms | 140 ms | 1 | 19 MB | 100 % |
+| explicit | 5 | 337 ms | 8.8 s | 1 | 376 MB | 100 % |
+| matrix-free | 6 | 11 µs | 13 ms | 1 | 5 MB | 100 % |
+| matrix-free | 7 | 15 µs | 99 ms | 1 | 6 MB | 100 % |
+| matrix-free | 8 | 10 µs | 1.05 s | 1 | 17 MB | 100 % |
+| matrix-free | 9 | 10 µs | 12.3 s | 1 | 124 MB | 100 % |
+
+## Limits
+
+- The factored engine is exact when no triple has an empty mask, which is the
+  case for the competition instance. Otherwise it prints a warning, and
+  `matrixfree` (general path) gives the exact R*.
+- The guarantee holds for the model as given on the slides: no disturbance term,
+  and each heater reads the cells of its own room and its two neighbours.
+- Ask your instructor whether a factored certificate counts as a "certified N".
+  If not, the matrix-free rows (up to N = 10 or 11, depending on RAM) are the
+  monolithic answer.
+
+Reference: A. Girard, P.-J. Meyer, A. Saoud, *Approches symboliques pour le
+contrôle des systèmes non linéaires*, Techniques de l'Ingénieur S7467 (2024):
+Equation (8), Algorithm 1, Theorems 1–2, §1.1.3 (monotone systems).

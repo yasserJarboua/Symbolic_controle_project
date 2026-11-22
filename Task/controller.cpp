@@ -32,10 +32,10 @@ PredecessorResult controllablePredecessor(const BoxAbstraction& abs,const StateS
             "controllablePredecessor: abstraction not built (call build() first)");
 
     PredecessorResult result;
-    std::vector<int> succs;          // reusable buffer for successors
+    std::vector<int> succs; // reusable buffer for successors
 
     // Iterate over every cell in the domain
-    for (State s : domain){
+    for (State const& s : domain){
         if (s <= 0 || s > abs.nCells)
             continue;                // skip hors and out-of-range indices
 
