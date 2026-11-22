@@ -10,8 +10,8 @@ REM otherwise g++ fails silently when started outside the MSYS2 shell.
 set GPP=g++
 if exist "C:\msys64\ucrt64\bin\g++.exe" set "PATH=C:\msys64\ucrt64\bin;%PATH%"
 
-set FLAGS=-std=c++17 -O3 -march=native -fopenmp -Wall -Wextra -static
-set SOURCES=local_table.cpp factored_controller.cpp explicit_controller.cpp
+set FLAGS=-std=c++17 -O3 -march=native -Wall -Wextra -static
+set SOURCES=local_table.cpp factored_controller.cpp
 
 echo Building challenge.exe ...
 "%GPP%" %FLAGS% -I. %SOURCES% main.cpp -o challenge.exe || goto :error

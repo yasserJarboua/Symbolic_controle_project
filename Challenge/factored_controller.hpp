@@ -26,8 +26,8 @@
 // It is decentralised: heater i only needs the cells of rooms i−1, i, i+1.
 //
 // LIMIT. If some triple has an empty mask, R_1 is no longer a product set and
-// the lemma cannot be applied again: `full` is false and the explicit engine
-// must be used instead.
+// the lemma cannot be applied again: `full` is false and a monolithic
+// synthesis over all 10^N states would be needed instead.
 
 #include <array>
 #include <cstdint>
@@ -36,7 +36,7 @@
 #include "local_table.hpp"
 
 // ──────────────────────────────────────────────────────────────
-//  FactoredSafetyResult — plain data, like Task's SafetyResult
+//  FactoredSafetyResult — plain data
 // ──────────────────────────────────────────────────────────────
 struct FactoredSafetyResult {
     // mask[a−1][b−1][c−1]: bit k set ⇔ input k keeps the room inside [17, 22]

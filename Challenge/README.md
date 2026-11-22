@@ -1,8 +1,8 @@
 # Challenge: temperature regulation in a circular building
 
 Symbolic safety controller for the N-room ring (project slides 14–16), written
-in C++17 in the style of the `Task/` project: plain structs and free functions,
-cell `0` = `HORS`, and grid cells numbered from 1.
+in C++17 with plain structs and free functions. Cell `0` = `HORS` (outside the
+safe set) and grid cells are numbered from 1.
 
 ## Result
 
@@ -11,7 +11,7 @@ symbolic states controllable, after **1 iteration** of Algorithm 1. Synthesis
 takes **about 10 µs** and about 5 MB of memory, whatever N is (tested up to
 N = 2,147,483,647, the largest value of a C++ `int`).
 
-## The method in short
+## The factored method in short
 
 Room i's next temperature depends only on `(T_{i−1}, T_i, T_{i+1}, u_i)`, and
 every coefficient is ≥ 0, so the system is monotone. As a result:
@@ -30,18 +30,17 @@ every coefficient is ≥ 0, so the system is monotone. As a result:
    decentralised: heater i only needs the cells of rooms i−1, i and i+1.
    The constant input u = 0.3 is always allowed, since it maps [17, 22]^N into
    [17.08, 21.72]^N.
+4. **Counting.** The percentage of controllable states is `trace(M^N) / 10^N`
+   for a 100 × 100 transfer matrix M on pairs of cells (exact for any N).
 
 ## Files
 
 | File | Contents |
 |---|---|
 | `ring_model.hpp` | `RingParams` (constants + exact integer coefficients), `roomNextCellUnits`, `isMonotone` |
-| `ring_grid.hpp` | `RoomGrid`, `RingGrid` (encode/decode of states), `RoomInputs`, `RingInputs` (decode of joint inputs) |
 | `local_table.hpp/.cpp` | `LocalEntry`, `LocalTable`, `buildLocalTable`: the factored abstraction |
 | `factored_controller.hpp/.cpp` | `FactoredSafetyResult`, `synthesizeFactoredSafety`, `controllableFraction` (transfer matrix), `exportController` |
-| `ring_abstraction.hpp` | `RingAbstraction`: explicit tables with the same interface as Task's `BoxAbstraction` (N ≤ 5) |
-| `explicit_controller.hpp/.cpp` | Task's Algorithm 1 (`controllablePredecessor`, `synthesizeSafety`) for `RingAbstraction`, reusing `Task/controller.hpp` types |
-| `metrics.hpp` | `Timer`, `peakMemoryMB`, `CompetitionRow`, `printReport` |
+| `metrics.hpp` | `Timer`, `medianSeconds`, `peakMemoryMB`, `CompetitionRow`, `printReport` |
 | `main.cpp` | Command line |
 | `build.bat` | Builds `challenge.exe` |
 
@@ -56,56 +55,40 @@ build.bat
 Or with g++ directly, from this folder (with `C:\msys64\ucrt64\bin` on PATH):
 
 ```sh
-g++ -std=c++17 -O3 -march=native -fopenmp -static -I. local_table.cpp factored_controller.cpp explicit_controller.cpp main.cpp -o challenge.exe
+g++ -std=c++17 -O3 -march=native -static -I. local_table.cpp factored_controller.cpp main.cpp -o challenge.exe
 ```
 
-`-fopenmp` parallelises the construction of the explicit tables; leaving it out
-gives a sequential build. `-static` makes the executable run outside the MSYS2 shell.
+`-static` makes the executable run outside the MSYS2 shell.
 
 ## Running with different N
 
-There are two engines. Both compute the same symbolic model and the same R*.
-
-| Engine | Command | Valid N | Use |
-|---|---|---|---|
-| factored | `challenge factored 3 4 5 10 100 1000` | any N ≥ 3 | Competition entry: largest N, fastest |
-| explicit | `challenge explicit 4` | 3 – 5 | Task's Algorithm 1 on stored tables, as in the course |
-
-Other commands:
-
 ```sh
+challenge factored 3 4 5 10 100 1000    # any N >= 3
 challenge factored                      # default list N = 3..10, 20, 50, 100, 1000
 challenge table controller.txt          # print the local table, export the controller
-challenge report 5                      # full table: factored + explicit up to N = 5 (default 4)
 ```
 
-Every command prints the quantities slide 16 asks for: `T_abs`, `T_ctrl`,
-iterations, peak memory and the percentage of controllable states.
-
-### Memory limits per engine
-
-- **explicit:** tables take `10^N · 3^N · (2N+1)` bytes. About 375 MB at N = 5; N = 6 would need about 9 GB.
-- **factored:** constant (3000-entry table). Counting with the transfer matrix costs `O(100³ log N)`.
+`factored` prints, for every N, the quantities slide 16 asks for: `T_abs`,
+`T_ctrl`, iterations, peak memory and the percentage of controllable states.
 
 ## Measured results
 
-Windows 11, g++ 15 `-O3 -fopenmp`, all threads. Peak memory is for the whole process.
+Windows 11, g++ 15 `-O3`. Peak memory is for the whole process.
 
-| engine | N | T_abs | T_ctrl | iterations | peak memory | controllable |
-|---|---|---|---|---|---|---|
-| factored | 3 … 2,147,483,647 | ~9 µs | ~2 µs | 1 | 5.4 MB | 100 % |
-| explicit | 4 | 8.7 ms | 140 ms | 1 | 19 MB | 100 % |
-| explicit | 5 | 337 ms | 8.8 s | 1 | 376 MB | 100 % |
+| N | T_abs | T_ctrl | iterations | peak memory | controllable |
+|---|---|---|---|---|---|
+| 3 … 2,147,483,647 | ~9–20 µs | ~2–5 µs | 1 | 5.4 MB | 100 % |
+
+Timings vary from run to run with machine load; they do not depend on N.
 
 ## Limits
 
-- The factored engine is exact when no triple has an empty mask, which is the
-  case for the competition instance. Otherwise it prints a warning, and only
-  the explicit engine (N ≤ 5) gives the exact R*.
+- The factored method is exact when no triple has an empty mask, which is the
+  case for the competition instance. Otherwise it prints a warning, and a
+  monolithic synthesis over all 10^N states would be needed.
 - The guarantee holds for the model as given on the slides: no disturbance term,
   and each heater reads the cells of its own room and its two neighbours.
 - Ask your instructor whether a factored certificate counts as a "certified N".
-  If not, the explicit rows (up to N = 5) are the monolithic answer.
 
 Reference: A. Girard, P.-J. Meyer, A. Saoud, *Approches symboliques pour le
 contrôle des systèmes non linéaires*, Techniques de l'Ingénieur S7467 (2024):
