@@ -23,7 +23,8 @@
 // 0.055 is not representable, so such a point could fall on the wrong side.
 // The abstraction therefore works in integer "micro cell units":
 //
-//   j = (T − Tmin) · cellsPerDegree        (cell coordinate, cell d = [d−1, d])
+//   j = (T − Tmin) · cellsPerDegree        (cell coordinate, cell d = [d−1, d[,
+//                                            last cell kND = [kND−1, kND] closed)
 //   j+ = c(u) j_i + α (j_{i−1} + j_{i+1}) + κ(u)
 //   κ(u) = cellsPerDegree · (−Tmin (β + γu) + β Te + γ Th u)
 //
@@ -124,4 +125,14 @@ inline bool isMonotone(const RingParams& p) {
 // Used on cell corners only, which is all the abstraction needs.
 inline int64_t roomNextCellUnits(const RingParams& p, int jl, int js, int jr, int k) {
     return p.C[k] * js + p.A * (int64_t)(jl + jr) + p.K[k];
+}
+
+// Quantizer: the cell (1..kND) that contains temperature T, or 0 (HORS) if T is
+// outside [Tmin, Tmax]. Cells are disjoint: cell d = [Tmin + (d−1)/cpd, Tmin + d/cpd[,
+// and the last cell is closed so that T = Tmax belongs to cell kND.
+// This is how a real heater would read its sensors before applying the controller.
+inline int cellOfTemperature(const RingParams& p, double T) {
+    if (T < p.Tmin || T > p.Tmax) return 0;
+    const int d = (int)std::floor((T - p.Tmin) * (double)p.cellsPerDegree) + 1;
+    return d > kND ? kND : d;
 }

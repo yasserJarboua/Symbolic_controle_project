@@ -34,7 +34,7 @@ struct Timer {
 };
 
 // Runs fn `reps` times and returns the median duration in seconds.
-// Used for the factored engine, whose single run takes microseconds.
+// Used for the abstraction and the synthesis, whose single run takes microseconds.
 inline double medianSeconds(const std::function<void()>& fn, int reps) {
     std::vector<double> t(reps);
     for (int r = 0; r < reps; ++r) {
@@ -67,7 +67,6 @@ inline double peakMemoryMB() {
 //  CompetitionRow — one line of the report
 // ──────────────────────────────────────────────────────────────
 struct CompetitionRow {
-    std::string engine;            // method name ("factored")
     int         N = 0;
     double      Tabs = 0;          // seconds
     double      Tctrl = 0;         // seconds
@@ -87,11 +86,11 @@ inline std::string formatSeconds(double s) {
 
 // Prints the rows as a Markdown table (can be pasted in a report).
 inline void printReport(const std::vector<CompetitionRow>& rows) {
-    std::printf("\n| engine | N | symbolic states | T_abs | T_ctrl | T_abs + T_ctrl | iterations | peak memory | controllable |\n");
-    std::printf("|---|---|---|---|---|---|---|---|---|\n");
+    std::printf("\n| N | symbolic states | T_abs | T_ctrl | T_abs + T_ctrl | iterations | peak memory | controllable |\n");
+    std::printf("|---|---|---|---|---|---|---|---|\n");
     for (const auto& r : rows) {
-        std::printf("| %s | %d | 10^%d | %s | %s | %s | %d | %.1f MB | %.4Lf %% |\n",
-                    r.engine.c_str(), r.N, r.N,
+        std::printf("| %d | 10^%d | %s | %s | %s | %d | %.1f MB | %.4Lf %% |\n",
+                    r.N, r.N,
                     formatSeconds(r.Tabs).c_str(), formatSeconds(r.Tctrl).c_str(),
                     formatSeconds(r.Tabs + r.Tctrl).c_str(),
                     r.iterations, r.peakMB, r.controllablePct);

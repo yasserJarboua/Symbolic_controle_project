@@ -1,13 +1,13 @@
-// factored_controller.cpp — Factored safety synthesis, counting and controller export.
+// safety_controller.cpp — Safety synthesis, counting and controller export.
 
-#include "factored_controller.hpp"
+#include "safety_controller.hpp"
 #include "metrics.hpp"
 #include <fstream>
 #include <stdexcept>
 
-void synthesizeFactoredSafetyInto(const LocalTable& L, FactoredSafetyResult& R) {
+void synthesizeSafetyInto(const LocalTable& L, SafetyResult& R) {
     if (!L.built)
-        throw std::invalid_argument("synthesizeFactoredSafety: local table not built");
+        throw std::invalid_argument("synthesizeSafety: local table not built");
 
     Timer timer;
     R.blockedTriples.clear();
@@ -31,9 +31,9 @@ void synthesizeFactoredSafetyInto(const LocalTable& L, FactoredSafetyResult& R) 
     R.synthSeconds = timer.seconds();
 }
 
-FactoredSafetyResult synthesizeFactoredSafety(const LocalTable& L) {
-    FactoredSafetyResult R;
-    synthesizeFactoredSafetyInto(L, R);
+SafetyResult synthesizeSafety(const LocalTable& L) {
+    SafetyResult R;
+    synthesizeSafetyInto(L, R);
     return R;
 }
 
@@ -54,7 +54,7 @@ Mat multiply(const Mat& X, const Mat& Y) {
 }
 }  // namespace
 
-long double controllableFraction(const FactoredSafetyResult& R, int N) {
+long double controllableFraction(const SafetyResult& R, int N) {
     if (N < 3) throw std::invalid_argument("controllableFraction: N must be >= 3");
 
     // M[(a,b),(b,c)] = 1/kND if mask(a,b,c) ≠ ∅.  Dividing by kND at every step
@@ -81,10 +81,10 @@ long double controllableFraction(const FactoredSafetyResult& R, int N) {
 }
 
 // ── controller export ────────────────────────────────────────────────────
-bool exportController(const FactoredSafetyResult& R, const RingParams& p, const std::string& file) {
+bool exportController(const SafetyResult& R, const RingParams& p, const std::string& file) {
     std::ofstream f(file);
     if (!f) return false;
-    f << "# Factored safety controller: room i may use any listed heater level\n"
+    f << "# Safety controller: room i may use any listed heater level\n"
       << "# when (left, self, right) cells = (a, b, c). Cell j = ["
       << p.Tmin << " + 0.5(j-1), " << p.Tmin << " + 0.5j].\n";
     for (int a = 1; a <= kND; ++a)

@@ -1,5 +1,5 @@
 #pragma once
-// factored_controller.hpp — Safety synthesis on the factored abstraction.
+// safety_controller.hpp — Safety synthesis on the local-table abstraction.
 //
 // Algorithm 1 of the article:  R_0 = Q_s,  R_{k+1} = Q_s ∩ Pre(R_k).
 // Here Q_s = {1..kND}^N (every grid cell; HORS is the only unsafe state).
@@ -19,7 +19,7 @@
 //
 // If no triple has an empty mask, Pre(R_0) = R_0: the fixed point is reached
 // after ONE iteration, R* = Q_s (100 % controllable) for EVERY N ≥ 3, and the
-// most permissive controller of Theorem 2 factors room by room:
+// most permissive controller of Theorem 2 splits room by room:
 //
 //   H(ξ) = mask(ξ_N, ξ_1, ξ_2) × mask(ξ_1, ξ_2, ξ_3) × … × mask(ξ_{N−1}, ξ_N, ξ_1)
 //
@@ -36,9 +36,9 @@
 #include "local_table.hpp"
 
 // ──────────────────────────────────────────────────────────────
-//  FactoredSafetyResult — plain data
+//  SafetyResult — plain data
 // ──────────────────────────────────────────────────────────────
-struct FactoredSafetyResult {
+struct SafetyResult {
     // mask[a−1][b−1][c−1]: bit k set ⇔ input k keeps the room inside [17, 22]
     uint8_t mask[kND][kND][kND] = {};
     bool    full = false;                          // every triple has an allowed input
@@ -47,14 +47,14 @@ struct FactoredSafetyResult {
     double  synthSeconds = 0;                      // time of the last synthesis (one run)
 };
 
-// Algorithm 1 on the factored model (one pass over the 1000 triples).
-FactoredSafetyResult synthesizeFactoredSafety(const LocalTable& L);
+// Algorithm 1 on the local-table model (one pass over the 1000 triples).
+SafetyResult synthesizeSafety(const LocalTable& L);
 
 // Same, writing into an existing result (no copy); used for timing.
-void synthesizeFactoredSafetyInto(const LocalTable& L, FactoredSafetyResult& R);
+void synthesizeSafetyInto(const LocalTable& L, SafetyResult& R);
 
 // Mask of a triple of 1-based cells.
-inline uint8_t localMask(const FactoredSafetyResult& R, int a, int b, int c) {
+inline uint8_t localMask(const SafetyResult& R, int a, int b, int c) {
     return R.mask[a - 1][b - 1][c - 1];
 }
 
@@ -62,7 +62,7 @@ inline uint8_t localMask(const FactoredSafetyResult& R, int a, int b, int c) {
 // (= |R_1| / 10^N), computed exactly for any N with a transfer matrix:
 //   M[(a,b),(b,c)] = 1 if mask(a,b,c) ≠ ∅,   |R_1| = trace(M^N).
 // When `full` is true this is |R*| / 10^N = 1.
-long double controllableFraction(const FactoredSafetyResult& R, int N);
+long double controllableFraction(const SafetyResult& R, int N);
 
 // Writes the controller (1000 lines "a b c : allowed heater levels") to a text file.
-bool exportController(const FactoredSafetyResult& R, const RingParams& p, const std::string& file);
+bool exportController(const SafetyResult& R, const RingParams& p, const std::string& file);

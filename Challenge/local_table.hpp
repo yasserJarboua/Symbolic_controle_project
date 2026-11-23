@@ -1,11 +1,21 @@
 #pragma once
-// local_table.hpp — The factored abstraction: one local transition table.
+// local_table.hpp — The abstraction: one local transition table.
+//
+// CELLS. The cells form a partition of [17, 22] (disjoint, half-open):
+//
+//   cell k = [17 + 0.5(k−1), 17 + 0.5k[   for k = 1..9,   cell 10 = [21.5, 22]
+//
+// so every temperature belongs to exactly one cell (see cellOfTemperature in
+// ring_model.hpp).
 //
 // Room i's next temperature depends only on (T_{i−1}, T_i, T_{i+1}, u_i).
 // For a triple of cells (a, b, c) and a local input k, the exact reachable
-// interval of the room is (monotone system, article §1.1.3):
+// set of the room is (monotone system, article §1.1.3):
 //
-//   [ f(lower corner of a,b,c ; u_k) ,  f(upper corner of a,b,c ; u_k) ]
+//   [ f(lower corner of a,b,c ; u_k) ,  f(upper corner of a,b,c ; u_k) [
+//
+// open at the top because the upper corner does not belong to half-open cells
+// (it is closed only for the triple (10, 10, 10)),
 //
 // and the local successor is the range of cells this interval touches, or OUT
 // if it leaves [17, 22]. The global transition function of the symbolic model

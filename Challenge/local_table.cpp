@@ -1,4 +1,4 @@
-// local_table.cpp — Construction of the local transition table (the factored abstraction).
+// local_table.cpp — Construction of the local transition table (the abstraction).
 
 #include "local_table.hpp"
 #include "metrics.hpp"
@@ -22,25 +22,40 @@ void buildLocalTableInto(const RingParams& p, LocalTable& L) {
     for (int k = 0; k < kNU; ++k) {           // local input
         LocalEntry& e = L.delta[a - 1][b - 1][c - 1][k];
 
-        // Cell j covers coordinates [j−1, j]. By monotonicity the reachable
-        // interval is spanned by the lowest corner (a−1, b−1, c−1) and the
-        // highest corner (a, b, c).
+        // Cell d (1-based) covers coordinates [d−1, d[ (half-open), except the
+        // last cell [kND−1, kND] which is closed. By monotonicity the reachable
+        // set lies between the lowest corner (a−1, b−1, c−1), which is reached,
+        // and the highest corner (a, b, c), which is NOT reached unless every
+        // coordinate that actually influences the room sits in the closed last
+        // cell.
         const int64_t zlo = roomNextCellUnits(p, a - 1, b - 1, c - 1, k);
         const int64_t zhi = roomNextCellUnits(p, a,     b,     c,     k);
 
         // Leaving [Tmin, Tmax] on either side → successor is HORS.
+        // (The safe set is closed: a value exactly equal to Tmax is safe.)
         if (zlo < 0 || zhi > top) {
             e.out = true;
             e.lo = e.hi = 0;
             continue;
         }
 
-        // Cells are CLOSED: a bound exactly on a boundary touches both cells
-        // (conservative choice, keeps the abstraction sound).
-        //   first touched cell (0-based) = ceil(zlo / M) − 1, clipped at 0
-        //   last  touched cell (0-based) = floor(zhi / M),    clipped at kND−1
-        const int64_t lo0 = (zlo == 0) ? 0 : (zlo - 1) / kMICRO;
-        const int64_t hi0 = std::min<int64_t>(kND - 1, zhi / kMICRO);
+        // Is the supremum zhi attained?  The map is strictly increasing in a
+        // coordinate whose coefficient is > 0, and that coordinate can reach its
+        // upper edge only in the closed last cell.
+        const bool neighboursReachTop = (p.A    == 0) || (a == kND && c == kND);
+        const bool selfReachesTop     = (p.C[k] == 0) || (b == kND);
+        const bool topReached         = neighboursReachTop && selfReachesTop;
+
+        // Reachable set = [zlo, zhi[  (or [zlo, zhi] if topReached).
+        // With half-open cells a value z lies in 0-based cell floor(z / M):
+        //   first touched cell = floor(zlo / M)                       (zlo reached)
+        //   last  touched cell = ceil(zhi / M) − 1 = (zhi − 1) / M    (zhi excluded)
+        //                        floor(zhi / M)                       (zhi reached)
+        // both clipped at kND−1, because the value Tmax belongs to the last cell.
+        const int64_t lo0 = std::min<int64_t>(kND - 1, zlo / kMICRO);
+        const int64_t hiRaw = topReached ? zhi / kMICRO
+                                         : (zhi == 0 ? 0 : (zhi - 1) / kMICRO);
+        const int64_t hi0 = std::min<int64_t>(kND - 1, hiRaw);
         e.out = false;
         e.lo  = (int8_t)(lo0 + 1);   // back to 1-based cells
         e.hi  = (int8_t)(hi0 + 1);

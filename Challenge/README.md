@@ -4,6 +4,11 @@ Symbolic safety controller for the N-room ring (project slides 14–16), written
 in C++17 with plain structs and free functions. Cell `0` = `HORS` (outside the
 safe set) and grid cells are numbered from 1.
 
+The cells are **disjoint** and form a partition of [17, 22]:
+`cell k = [17 + 0.5(k−1), 17 + 0.5k[` for k = 1..9, and `cell 10 = [21.5, 22]`
+(closed, so that 22 °C belongs to a cell). Every temperature has exactly one
+cell, given by `cellOfTemperature` in `ring_model.hpp`.
+
 ## Result
 
 `[17, 22]^N` is certified safe for **every N ≥ 3**, with **100 %** of the `10^N`
@@ -11,14 +16,16 @@ symbolic states controllable, after **1 iteration** of Algorithm 1. Synthesis
 takes **about 10 µs** and about 5 MB of memory, whatever N is (tested up to
 N = 2,147,483,647, the largest value of a C++ `int`).
 
-## The factored method in short
+## The method in short
 
 Room i's next temperature depends only on `(T_{i−1}, T_i, T_{i+1}, u_i)`, and
 every coefficient is ≥ 0, so the system is monotone. As a result:
 
 1. **Abstraction.** A local table `delta[a][b][c][k]` (10 × 10 × 10 × 3 entries)
    gives the successor cells of one room. It is computed from the lowest and
-   highest corners of the cell triple, in exact integer arithmetic. The
+   highest corners of the cell triple, in exact integer arithmetic. Because the
+   cells are half-open, the highest corner is not reached: the reachable set is
+   `[zlo, zhi[`, and a bound lying exactly on a boundary touches only one cell. The
    transition function of the full model is the product of these local ranges:
    `g(ξ, σ) = Π_i delta[ξ_{i−1}][ξ_i][ξ_{i+1}][σ_i]`, or `HORS` if a room leaves
    [17, 22].
@@ -37,9 +44,9 @@ every coefficient is ≥ 0, so the system is monotone. As a result:
 
 | File | Contents |
 |---|---|
-| `ring_model.hpp` | `RingParams` (constants + exact integer coefficients), `roomNextCellUnits`, `isMonotone` |
-| `local_table.hpp/.cpp` | `LocalEntry`, `LocalTable`, `buildLocalTable`: the factored abstraction |
-| `factored_controller.hpp/.cpp` | `FactoredSafetyResult`, `synthesizeFactoredSafety`, `controllableFraction` (transfer matrix), `exportController` |
+| `ring_model.hpp` | `RingParams` (constants + exact integer coefficients), `roomNextCellUnits`, `isMonotone`, `cellOfTemperature` (quantizer) |
+| `local_table.hpp/.cpp` | `LocalEntry`, `LocalTable`, `buildLocalTable`: the abstraction |
+| `safety_controller.hpp/.cpp` | `SafetyResult`, `synthesizeSafety`, `controllableFraction` (transfer matrix), `exportController` |
 | `metrics.hpp` | `Timer`, `medianSeconds`, `peakMemoryMB`, `CompetitionRow`, `printReport` |
 | `main.cpp` | Command line |
 | `build.bat` | Builds `challenge.exe` |
@@ -55,7 +62,7 @@ build.bat
 Or with g++ directly, from this folder (with `C:\msys64\ucrt64\bin` on PATH):
 
 ```sh
-g++ -std=c++17 -O3 -march=native -static -I. local_table.cpp factored_controller.cpp main.cpp -o challenge.exe
+g++ -std=c++17 -O3 -march=native -static -I. local_table.cpp safety_controller.cpp main.cpp -o challenge.exe
 ```
 
 `-static` makes the executable run outside the MSYS2 shell.
@@ -63,12 +70,12 @@ g++ -std=c++17 -O3 -march=native -static -I. local_table.cpp factored_controller
 ## Running with different N
 
 ```sh
-challenge factored 3 4 5 10 100 1000    # any N >= 3
-challenge factored                      # default list N = 3..10, 20, 50, 100, 1000
+challenge run 3 4 5 10 100 1000         # any N >= 3
+challenge run                           # default list N = 3..10, 20, 50, 100, 1000
 challenge table controller.txt          # print the local table, export the controller
 ```
 
-`factored` prints, for every N, the quantities slide 16 asks for: `T_abs`,
+`run` prints, for every N, the quantities slide 16 asks for: `T_abs`,
 `T_ctrl`, iterations, peak memory and the percentage of controllable states.
 
 ## Measured results
@@ -83,12 +90,12 @@ Timings vary from run to run with machine load; they do not depend on N.
 
 ## Limits
 
-- The factored method is exact when no triple has an empty mask, which is the
+- The method is exact when no triple has an empty mask, which is the
   case for the competition instance. Otherwise it prints a warning, and a
   monolithic synthesis over all 10^N states would be needed.
 - The guarantee holds for the model as given on the slides: no disturbance term,
   and each heater reads the cells of its own room and its two neighbours.
-- Ask your instructor whether a factored certificate counts as a "certified N".
+- Ask your instructor whether this room-by-room certificate counts as a "certified N".
 
 Reference: A. Girard, P.-J. Meyer, A. Saoud, *Approches symboliques pour le
 contrôle des systèmes non linéaires*, Techniques de l'Ingénieur S7467 (2024):
