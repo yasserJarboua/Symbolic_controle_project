@@ -54,7 +54,7 @@ Mat multiply(const Mat& X, const Mat& Y) {
 }
 }  // namespace
 
-long double controllableFraction(const SafetyResult& R, int N) {
+long double controllableFraction(const SafetyResult& R, uint64_t N) {
     if (N < 3) throw std::invalid_argument("controllableFraction: N must be >= 3");
 
     // M[(a,b),(b,c)] = 1/kND if mask(a,b,c) ≠ ∅.  Dividing by kND at every step
@@ -66,11 +66,12 @@ long double controllableFraction(const SafetyResult& R, int N) {
                 if (R.mask[a][b][c] != 0)
                     M[(a * kND + b) * P + (b * kND + c)] = 1.0L / kND;
 
-    // Fast exponentiation: O(P^3 log N).
+    // Fast exponentiation: O(P^3 log N), at most 2·64 matrix products even for
+    // the largest 64-bit N.
     Mat result(P * P, 0.0L);
     for (int i = 0; i < P; ++i) result[i * P + i] = 1.0L;
     Mat base = M;
-    for (long long e = N; e > 0; e >>= 1) {
+    for (uint64_t e = N; e > 0; e >>= 1) {
         if (e & 1) result = multiply(result, base);
         if (e > 1) base = multiply(base, base);
     }

@@ -62,7 +62,8 @@ inline uint8_t localMask(const SafetyResult& R, int a, int b, int c) {
 // (= |R_1| / 10^N), computed exactly for any N with a transfer matrix:
 //   M[(a,b),(b,c)] = 1 if mask(a,b,c) ≠ ∅,   |R_1| = trace(M^N).
 // When `full` is true this is |R*| / 10^N = 1.
-long double controllableFraction(const SafetyResult& R, int N);
+// N is 64-bit: any N from 3 up to 18,446,744,073,709,551,615.
+long double controllableFraction(const SafetyResult& R, uint64_t N);
 
 // Writes the controller (1000 lines "a b c : allowed heater levels") to a text file.
 bool exportController(const SafetyResult& R, const RingParams& p, const std::string& file);

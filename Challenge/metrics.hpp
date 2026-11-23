@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <string>
@@ -67,7 +68,7 @@ inline double peakMemoryMB() {
 //  CompetitionRow — one line of the report
 // ──────────────────────────────────────────────────────────────
 struct CompetitionRow {
-    int         N = 0;
+    uint64_t    N = 0;             // number of rooms (64-bit)
     double      Tabs = 0;          // seconds
     double      Tctrl = 0;         // seconds
     int         iterations = 0;    // fixed-point iterations of Algorithm 1
@@ -89,8 +90,8 @@ inline void printReport(const std::vector<CompetitionRow>& rows) {
     std::printf("\n| N | symbolic states | T_abs | T_ctrl | T_abs + T_ctrl | iterations | peak memory | controllable |\n");
     std::printf("|---|---|---|---|---|---|---|---|\n");
     for (const auto& r : rows) {
-        std::printf("| %d | 10^%d | %s | %s | %s | %d | %.1f MB | %.4Lf %% |\n",
-                    r.N, r.N,
+        std::printf("| %llu | 10^%llu | %s | %s | %s | %d | %.1f MB | %.4Lf %% |\n",
+                    (unsigned long long)r.N, (unsigned long long)r.N,
                     formatSeconds(r.Tabs).c_str(), formatSeconds(r.Tctrl).c_str(),
                     formatSeconds(r.Tabs + r.Tctrl).c_str(),
                     r.iterations, r.peakMB, r.controllablePct);

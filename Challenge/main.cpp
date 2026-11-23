@@ -6,9 +6,12 @@
 // `run` prints, for every N, the quantities asked on slide 16:
 // T_abs, T_ctrl, iterations, peak memory and the percentage of controllable states.
 
+#include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <stdexcept>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -27,11 +30,23 @@ void usage() {
         "  challenge table [controller.txt]        local table + controller export\n");
 }
 
-int toInt(const char* s) { return std::atoi(s); }
+// Parses N as an unsigned 64-bit integer (3 .. 18,446,744,073,709,551,615).
+// Rejects signs, non-digits, overflow and N < 3 instead of silently wrapping.
+uint64_t parseN(const char* s) {
+    const std::string str = s;
+    if (str.empty() || str.find_first_not_of("0123456789") != std::string::npos)
+        throw std::invalid_argument("N must be a positive integer, got '" + str + "'");
+    errno = 0;
+    const unsigned long long v = std::strtoull(s, nullptr, 10);
+    if (errno == ERANGE)
+        throw std::invalid_argument("N is too large (max 18446744073709551615): " + str);
+    if (v < 3) throw std::invalid_argument("N must be >= 3, got " + str);
+    return (uint64_t)v;
+}
 
 // One competition row for one N. The table and the synthesis do not depend on N;
 // they are timed as the median of `reps` runs because one run takes µs.
-CompetitionRow runChallenge(const RingParams& p, int N, int reps = 101) {
+CompetitionRow runChallenge(const RingParams& p, uint64_t N, int reps = 101) {
     LocalTable L;
     SafetyResult R;
     const double tAbs  = medianSeconds([&] { buildLocalTableInto(p, L); }, reps);
@@ -60,11 +75,11 @@ int main(int argc, char** argv) {
 
         // ── run ──────────────────────────────────────────────────────────
         if (cmd == "run") {
-            std::vector<int> Ns;
-            for (int a = 2; a < argc; ++a) Ns.push_back(toInt(argv[a]));
+            std::vector<uint64_t> Ns;
+            for (int a = 2; a < argc; ++a) Ns.push_back(parseN(argv[a]));
             if (Ns.empty()) Ns = {3, 4, 5, 6, 7, 8, 9, 10, 20, 50, 100, 1000};
             std::vector<CompetitionRow> rows;
-            for (int N : Ns) rows.push_back(runChallenge(p, N));
+            for (uint64_t N : Ns) rows.push_back(runChallenge(p, N));
             printReport(rows);
             return 0;
         }

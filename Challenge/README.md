@@ -13,8 +13,8 @@ cell, given by `cellOfTemperature` in `ring_model.hpp`.
 
 `[17, 22]^N` is certified safe for **every N ≥ 3**, with **100 %** of the `10^N`
 symbolic states controllable, after **1 iteration** of Algorithm 1. Synthesis
-takes **about 10 µs** and about 5 MB of memory, whatever N is (tested up to
-N = 2,147,483,647, the largest value of a C++ `int`).
+takes **about 30 µs** (abstraction + synthesis) and about 5 MB of memory, whatever N is (N is a 64-bit
+unsigned integer: tested up to N = 18,446,744,073,709,551,615 = 2^64 − 1).
 
 ## The method in short
 
@@ -84,7 +84,7 @@ Windows 11, g++ 15 `-O3`. Peak memory is for the whole process.
 
 | N | T_abs | T_ctrl | iterations | peak memory | controllable |
 |---|---|---|---|---|---|
-| 3 … 2,147,483,647 | ~9–20 µs | ~2–5 µs | 1 | 5.4 MB | 100 % |
+| 3 … 18,446,744,073,709,551,615 | ~20–40 µs | ~4–7 µs | 1 | 5.4 MB | 100 % |
 
 Timings vary from run to run with machine load; they do not depend on N.
 
