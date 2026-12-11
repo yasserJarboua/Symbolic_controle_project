@@ -1,14 +1,3 @@
-// Qt replacement for plot.py: runs the simulation (automata.exe, built from
-// main.cpp) and draws Figure 6 and Figure 7 from its output.
-//
-//   plot_viewer                 run the simulation, then show both figures (tabs)
-//   plot_viewer --save          run the simulation, write figure6.png and figure7.png
-//   plot_viewer --keep-csv      keep the CSV files instead of deleting them
-//
-// automata.exe writes trajectories_fig6.csv / trajectories_fig7.csv; the viewer
-// reads them into memory and then deletes them, so no CSV file is left behind.
-//
-// Needs only Qt Widgets. No Q_OBJECT / moc: signals are connected to lambdas.
 
 #include <QApplication>
 #include <QDir>
@@ -43,14 +32,12 @@
 #include <windows.h>
 #endif
 
-// ---------------------------------------------------------------- data ----
 
 struct Trajectory {
     int id = 0;
-    QVector<QPointF> pts;  // (x1, x2); theta is not drawn
+    QVector<QPointF> pts;
 };
 
-// Reads "traj_id,x1,x2,theta" CSV. Returns false and sets err on failure.
 static bool readTrajectories(const QString& path, QVector<Trajectory>& out, QString& err) {
     out.clear();
     QFile f(path);
@@ -66,7 +53,7 @@ static bool readTrajectories(const QString& path, QVector<Trajectory>& out, QStr
         err = QString("%1: unexpected header \"%2\"").arg(QFileInfo(path).fileName(), header);
         return false;
     }
-    QMap<int, int> index;  // traj_id -> position in out, keeps file order
+    QMap<int, int> index;
     int lineNo = 1;
     while (!in.atEnd()) {
         QString line = in.readLine().trimmed();
@@ -89,8 +76,6 @@ static bool readTrajectories(const QString& path, QVector<Trajectory>& out, QStr
     return true;
 }
 
-// ------------------------------------------------------------ regions ----
-// Same geometry and colours as plot.py: (x_lo, y_lo, width, height).
 struct Region {
     const char* name;
     QRectF r;
@@ -104,7 +89,6 @@ static const Region kRegions[] = {
     {"R3", QRectF(2.0, 0.5, 1.0, 1.0), QColor("#b8e8b8"), QColor("#206020"), true},
 };
 
-// --------------------------------------------------------- plot widget ----
 
 class PlotWidget : public QWidget {
 public:
@@ -126,7 +110,6 @@ public:
     }
     QString pngName() const { return kind_ == Figure6 ? "figure6.png" : "figure7.png"; }
 
-    // Clears the data and shows a message in the plot area instead.
     void setMessage(const QString& msg) {
         trajs_.clear();
         ok_ = false;
@@ -141,7 +124,6 @@ public:
         return ok_;
     }
 
-    // Render to an image of the given size (used by --save and "Save PNG").
     QImage renderImage(int w, int h) const {
         QImage img(w, h, QImage::Format_ARGB32_Premultiplied);
         img.fill(Qt::white);
@@ -181,12 +163,11 @@ private:
                        (plotRect_.bottom() - s.y()) / plotRect_.height() * 10.0);
     }
     QRectF toScreen(const QRectF& d) const {
-        QPointF a = toScreen(d.bottomLeft() - QPointF(0, d.height()));  // (x_lo, y_lo)
-        QPointF b = toScreen(QPointF(d.right(), d.top() + d.height()));  // (x_hi, y_hi)
+        QPointF a = toScreen(d.bottomLeft() - QPointF(0, d.height()));
+        QPointF b = toScreen(QPointF(d.right(), d.top() + d.height()));
         return QRectF(QPointF(a.x(), b.y()), QPointF(b.x(), a.y()));
     }
 
-    // Draws "x" with a subscript digit, centred at c, optionally rotated -90 degrees.
     static void drawSubscripted(QPainter& p, QPointF c, const QString& sub, double s, bool vertical) {
         QFont base = p.font();
         QFont f = base;
@@ -221,7 +202,6 @@ private:
         p.setFont(font);
         QFontMetricsF fm(font);
 
-        // Layout: square plot area, room for title, tick labels and axis labels.
         double top = 2.4 * fm.height() + 10 * s;
         double left = 3.2 * fm.height() + 10 * s;
         double bottom = 3.0 * fm.height() + 6 * s;
@@ -232,7 +212,6 @@ private:
         double y0 = area.top() + top + (area.height() - top - bottom - side) / 2;
         plotRect_ = QRectF(x0, y0, side, side);
 
-        // Title
         QFont tf = font;
         tf.setPointSizeF(10 * s);
         p.setFont(tf);
@@ -241,7 +220,6 @@ private:
                    Qt::AlignHCenter | Qt::AlignBottom, title);
         p.setFont(font);
 
-        // Grid (dashed, light) and ticks every 2 units
         QPen gridPen(QColor(0, 0, 0, 60), 0.6 * s, Qt::DashLine);
         for (int v = 0; v <= 10; v += 2) {
             QPointF a = toScreen(QPointF(v, 0)), b = toScreen(QPointF(v, 10));
@@ -260,7 +238,6 @@ private:
                        Qt::AlignRight | Qt::AlignVCenter, t);
         }
 
-        // Regions
         p.setClipRect(plotRect_);
         QFont rf = font;
         rf.setPointSizeF(8 * s);
@@ -279,18 +256,15 @@ private:
         p.setBrush(Qt::NoBrush);
         p.setFont(font);
 
-        // Trajectories
         if (ok_) {
             if (kind_ == Figure6) drawFigure6(p, s);
             else drawFigure7(p, s);
         }
         p.setClipping(false);
 
-        // Frame
         p.setPen(QPen(Qt::black, 1.0 * s));
         p.drawRect(plotRect_);
 
-        // Axis labels
         drawSubscripted(p, QPointF(plotRect_.center().x(), plotRect_.bottom() + fm.height() + 16 * s), "1", s, false);
         drawSubscripted(p, QPointF(plotRect_.left() - 2.4 * fm.height() - 6 * s, plotRect_.center().y()), "2", s, true);
 
@@ -311,7 +285,6 @@ private:
     }
 
     void drawFigure6(QPainter& p, double s) const {
-        // Same colours and labels as plot.py
         const QMap<int, QColor> colors{{1, QColor("#2255cc")}, {2, QColor("#cc5500")}};
         const QMap<int, QString> labels{{1, "(0.5, 4.5, 0)"}, {2, "(0.5, 4.0, 0)"}};
         QVector<int> drawn;
@@ -323,15 +296,14 @@ private:
             drawPolyline(p, t);
             p.setPen(Qt::NoPen);
             p.setBrush(c);
-            for (int i = 0; i < t.pts.size(); i += 2)  // step markers every 2 points
+            for (int i = 0; i < t.pts.size(); i += 2)
                 p.drawEllipse(toScreen(t.pts[i]), 1.8 * s, 1.8 * s);
-            QPointF st = toScreen(t.pts[0]);              // start marker
+            QPointF st = toScreen(t.pts[0]);
             p.drawRect(QRectF(st.x() - 4 * s, st.y() - 4 * s, 8 * s, 8 * s));
             drawn.push_back(t.id);
         }
         p.setBrush(Qt::NoBrush);
 
-        // Legend, upper right
         if (drawn.isEmpty()) return;
         QFont lf = p.font();
         lf.setPointSizeF(8 * s);
@@ -361,7 +333,6 @@ private:
         p.setPen(QPen(c, 0.6 * s, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.setBrush(Qt::NoBrush);
         for (const Trajectory& t : trajs_) drawPolyline(p, t);
-        // start point
         p.setPen(Qt::NoPen);
         p.setBrush(QColor("#cc1111"));
         p.drawEllipse(toScreen(QPointF(6.8, 9.0)), 3.5 * s, 3.5 * s);
@@ -369,7 +340,6 @@ private:
     }
 };
 
-// ---------------------------------------------------------------- main ----
 
 static const char* kCsvFiles[] = {"trajectories_fig6.csv", "trajectories_fig7.csv"};
 
@@ -377,10 +347,6 @@ static void removeCsvFiles(const QString& dir) {
     for (const char* name : kCsvFiles) QFile::remove(dir + "/" + name);
 }
 
-// Environment for automata.exe. It is built with g++, and the folder that
-// holds the Qt DLLs can also hold other versions of the g++ runtime DLLs
-// (true for the miniforge Qt), which make automata.exe crash at startup. So
-// drop every PATH entry that contains Qt6Core.dll.
 static QProcessEnvironment simulationEnvironment() {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     QStringList kept;
@@ -390,7 +356,6 @@ static QProcessEnvironment simulationEnvironment() {
     return env;
 }
 
-// Last non-empty line of a block of process output.
 static QString lastLine(const QByteArray& bytes) {
     QStringList lines = QString::fromLocal8Bit(bytes).split('\n', Qt::SkipEmptyParts);
     for (int i = lines.size() - 1; i >= 0; --i)
@@ -400,9 +365,6 @@ static QString lastLine(const QByteArray& bytes) {
 
 int main(int argc, char** argv) {
 #ifdef _WIN32
-    // Built as a GUI program (no console window of its own). When started
-    // from a terminal, print messages (e.g. for --save) to that terminal.
-    // (Only if the output is not already redirected to a file or pipe.)
     HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
     if ((h == nullptr || h == INVALID_HANDLE_VALUE) && AttachConsole(ATTACH_PARENT_PROCESS)) {
         freopen("CONOUT$", "w", stdout);
@@ -411,12 +373,11 @@ int main(int argc, char** argv) {
 #endif
     QApplication app(argc, argv);
     QStringList args = app.arguments();
-    // The simulation runs in the folder that holds plot_viewer.exe and automata.exe.
     const QString dir = QCoreApplication::applicationDirPath();
     const QString simExe = dir + "/automata.exe";
     const bool saveOnly = args.contains("--save");
     const bool keepCsv = args.contains("--keep-csv");
-    const int pngSize = 825;  // 5.5 in at 150 dpi, as in plot.py
+    const int pngSize = 825;
 
     if (!QFileInfo::exists(simExe)) {
         QString msg = "automata.exe not found next to plot_viewer.exe. Build it first:\n"
@@ -433,7 +394,6 @@ int main(int argc, char** argv) {
     PlotWidget* fig7 = new PlotWidget(PlotWidget::Figure7);
     PlotWidget* figs[] = {fig6, fig7};
 
-    // Reads the CSVs written by the simulation into memory, then deletes them.
     auto loadResults = [&](QStringList& errs) {
         for (PlotWidget* f : figs) {
             QString err;
@@ -446,7 +406,7 @@ int main(int argc, char** argv) {
         QTextStream out(stdout);
         out << "Running automata.exe (takes about a minute) ...\n";
         out.flush();
-        removeCsvFiles(dir);  // never plot stale data
+        removeCsvFiles(dir);
         QProcess proc;
         proc.setWorkingDirectory(dir);
         proc.setProcessEnvironment(simulationEnvironment());
@@ -485,7 +445,7 @@ int main(int argc, char** argv) {
 
     QHBoxLayout* buttons = new QHBoxLayout;
     QProgressBar* busy = new QProgressBar;
-    busy->setRange(0, 0);  // indeterminate
+    busy->setRange(0, 0);
     busy->setMaximumWidth(160);
     busy->setTextVisible(false);
     QPushButton* rerun = new QPushButton("Run simulation again");
@@ -512,7 +472,7 @@ int main(int argc, char** argv) {
     };
 
     auto startSimulation = [&]() {
-        removeCsvFiles(dir);  // never plot stale data
+        removeCsvFiles(dir);
         for (PlotWidget* f : figs)
             f->setMessage("Running the simulation (automata.exe)...\nThis takes about a minute.");
         setRunning(true);
@@ -562,7 +522,7 @@ int main(int argc, char** argv) {
     win.show();
     startSimulation();
     int rc = app.exec();
-    if (proc.state() != QProcess::NotRunning) {  // window closed mid-run
+    if (proc.state() != QProcess::NotRunning) {
         proc.kill();
         proc.waitForFinished(3000);
         removeCsvFiles(dir);

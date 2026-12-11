@@ -1,7 +1,4 @@
 #pragma once
-// abstraction.hpp — Grid discretization and input set for the symbolic model.
-//
-// Merges the former grid.hpp and inputs.hpp into a single file.
 
 #include <array>
 #include <cstdint>
@@ -10,9 +7,6 @@ using namespace std;
 
 constexpr double PI = 3.14159265358979323846;
 
-// ──────────────────────────────────────────────────────────────
-//  Grid — uniform partition of the 3-D state space [x1, x2, θ]
-// ──────────────────────────────────────────────────────────────
 struct Grid {
     array<double, 3> lo = {0.0, 0.0, -PI};
     array<double, 3> hi = {10.0, 10.0, PI};
@@ -20,12 +14,9 @@ struct Grid {
 
     array<double, 3> cell_size;
 
-    int64_t num_cells;    // number of grid cells (n[0]*n[1]*n[2])
-    int64_t total_states; // num_cells + 1 (cell 0 is "hors")
+    int64_t num_cells;
+    int64_t total_states;
 
-    // Convention (paper-compatible):
-    //   cell 0              = HORS (outside X, sink state)
-    //   cells 1..num_cells  = valid grid cells
     static constexpr int64_t HORS = 0;
 
     Grid() {
@@ -34,10 +25,9 @@ struct Grid {
             cell_size[d] = (hi[d] - lo[d]) / n[d];
             num_cells *= n[d];
         }
-        total_states = num_cells + 1; // 300001 = 300000 cells + cell 0 (hors)
+        total_states = num_cells + 1;
     }
 
-    // Returns 1-based cell index, or 0 (HORS) if x is outside X
     int64_t cellIndex(const array<double, 3>& x) const {
         int64_t idx = 0;
         int64_t stride = 1;
@@ -52,10 +42,9 @@ struct Grid {
             idx += i * stride;
             stride *= n[d];
         }
-        return idx + 1; // shift to 1-based
+        return idx + 1;
     }
 
-    // Compute the lower and upper bounds of grid cell (i0, i1, i2)
     void cellBounds(const array<int, 3>& i, array<double, 3>& lower, array<double, 3>& upper) const {
         for (int d = 0; d < 3; d++) {
             lower[d] = lo[d] + i[d] * cell_size[d];
@@ -64,9 +53,6 @@ struct Grid {
     }
 };
 
-// ──────────────────────────────────────────────────────────────
-//  Inputs — uniform discretization of the 2-D input space [v, ω]
-// ──────────────────────────────────────────────────────────────
 struct Inputs {
     array<double,2> lo={0.25, -1.0};
     array<double,2> hi={1.0,   1.0};

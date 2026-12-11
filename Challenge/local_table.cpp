@@ -1,4 +1,3 @@
-// local_table.cpp — Construction of the local transition table (the abstraction).
 
 #include "local_table.hpp"
 #include "metrics.hpp"
@@ -13,51 +12,34 @@ void buildLocalTableInto(const RingParams& p, LocalTable& L) {
         throw std::invalid_argument("buildLocalTable: the system is not monotone, "
                                     "the corner over-approximation is not valid");
 
-    const int64_t top = (int64_t)kND * kMICRO;   // upper bound of X in micro cell units
+    const int64_t top = (int64_t)kND * kMICRO;
 
     Timer timer;
-    for (int a = 1; a <= kND; ++a)            // left neighbour cell
-    for (int b = 1; b <= kND; ++b)            // own cell
-    for (int c = 1; c <= kND; ++c)            // right neighbour cell
-    for (int k = 0; k < kNU; ++k) {           // local input
+    for (int a = 1; a <= kND; ++a)
+    for (int b = 1; b <= kND; ++b)
+    for (int c = 1; c <= kND; ++c)
+    for (int k = 0; k < kNU; ++k) {
         LocalEntry& e = L.delta[a - 1][b - 1][c - 1][k];
 
-        // Cell d (1-based) covers coordinates [d−1, d[ (half-open), except the
-        // last cell [kND−1, kND] which is closed. By monotonicity the reachable
-        // set lies between the lowest corner (a−1, b−1, c−1), which is reached,
-        // and the highest corner (a, b, c), which is NOT reached unless every
-        // coordinate that actually influences the room sits in the closed last
-        // cell.
         const int64_t zlo = roomNextCellUnits(p, a - 1, b - 1, c - 1, k);
         const int64_t zhi = roomNextCellUnits(p, a,     b,     c,     k);
 
-        // Leaving [Tmin, Tmax] on either side → successor is HORS.
-        // (The safe set is closed: a value exactly equal to Tmax is safe.)
         if (zlo < 0 || zhi > top) {
             e.out = true;
             e.lo = e.hi = 0;
             continue;
         }
 
-        // Is the supremum zhi attained?  The map is strictly increasing in a
-        // coordinate whose coefficient is > 0, and that coordinate can reach its
-        // upper edge only in the closed last cell.
         const bool neighboursReachTop = (p.A    == 0) || (a == kND && c == kND);
         const bool selfReachesTop     = (p.C[k] == 0) || (b == kND);
         const bool topReached         = neighboursReachTop && selfReachesTop;
 
-        // Reachable set = [zlo, zhi[  (or [zlo, zhi] if topReached).
-        // With half-open cells a value z lies in 0-based cell floor(z / M):
-        //   first touched cell = floor(zlo / M)                       (zlo reached)
-        //   last  touched cell = ceil(zhi / M) − 1 = (zhi − 1) / M    (zhi excluded)
-        //                        floor(zhi / M)                       (zhi reached)
-        // both clipped at kND−1, because the value Tmax belongs to the last cell.
         const int64_t lo0 = std::min<int64_t>(kND - 1, zlo / kMICRO);
         const int64_t hiRaw = topReached ? zhi / kMICRO
                                          : (zhi == 0 ? 0 : (zhi - 1) / kMICRO);
         const int64_t hi0 = std::min<int64_t>(kND - 1, hiRaw);
         e.out = false;
-        e.lo  = (int8_t)(lo0 + 1);   // back to 1-based cells
+        e.lo  = (int8_t)(lo0 + 1);
         e.hi  = (int8_t)(hi0 + 1);
     }
     L.buildSeconds = timer.seconds();

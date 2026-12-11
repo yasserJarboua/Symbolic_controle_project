@@ -1,9 +1,4 @@
 #pragma once
-// metrics.hpp — Timing, peak memory and the competition report (slide 16).
-//
-// For every N the competition asks for:
-//   T_abs (abstraction time), T_ctrl (synthesis time), peak memory,
-//   percentage of controllable states.
 
 #include <algorithm>
 #include <chrono>
@@ -23,9 +18,6 @@
 #  include <sys/resource.h>
 #endif
 
-// ──────────────────────────────────────────────────────────────
-//  Timer — wall-clock stopwatch
-// ──────────────────────────────────────────────────────────────
 struct Timer {
     using Clock = std::chrono::steady_clock;
     Clock::time_point t0 = Clock::now();
@@ -34,8 +26,6 @@ struct Timer {
     double seconds() const { return std::chrono::duration<double>(Clock::now() - t0).count(); }
 };
 
-// Runs fn `reps` times and returns the median duration in seconds.
-// Used for the abstraction and the synthesis, whose single run takes microseconds.
 inline double medianSeconds(const std::function<void()>& fn, int reps) {
     std::vector<double> t(reps);
     for (int r = 0; r < reps; ++r) {
@@ -47,7 +37,6 @@ inline double medianSeconds(const std::function<void()>& fn, int reps) {
     return t[reps / 2];
 }
 
-// Peak resident memory of the whole process, in MB.
 inline double peakMemoryMB() {
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS pmc;
@@ -64,19 +53,15 @@ inline double peakMemoryMB() {
 #endif
 }
 
-// ──────────────────────────────────────────────────────────────
-//  CompetitionRow — one line of the report
-// ──────────────────────────────────────────────────────────────
 struct CompetitionRow {
-    uint64_t    N = 0;             // number of rooms (64-bit)
-    double      Tabs = 0;          // seconds
-    double      Tctrl = 0;         // seconds
-    int         iterations = 0;    // fixed-point iterations of Algorithm 1
+    uint64_t    N = 0;
+    double      Tabs = 0;
+    double      Tctrl = 0;
+    int         iterations = 0;
     double      peakMB = 0;
     long double controllablePct = 0;
 };
 
-// Human-readable duration (µs / ms / s).
 inline std::string formatSeconds(double s) {
     char buf[32];
     if (s < 1e-3)      std::snprintf(buf, sizeof buf, "%.1f us", s * 1e6);
@@ -85,7 +70,6 @@ inline std::string formatSeconds(double s) {
     return buf;
 }
 
-// Prints the rows as a Markdown table (can be pasted in a report).
 inline void printReport(const std::vector<CompetitionRow>& rows) {
     std::printf("\n| N | symbolic states | T_abs | T_ctrl | T_abs + T_ctrl | iterations | peak memory | controllable |\n");
     std::printf("|---|---|---|---|---|---|---|---|\n");

@@ -1,12 +1,8 @@
 @echo off
-REM build.bat - builds challenge.exe with g++ (MSYS2 UCRT64).
-REM Usage: double-click, or run "build.bat" from this folder.
 
 setlocal
 cd /d "%~dp0"
 
-REM The compiler's own DLLs live next to g++.exe: put that folder on PATH,
-REM otherwise g++ fails silently when started outside the MSYS2 shell.
 set GPP=g++
 if exist "C:\msys64\ucrt64\bin\g++.exe" set "PATH=C:\msys64\ucrt64\bin;%PATH%"
 

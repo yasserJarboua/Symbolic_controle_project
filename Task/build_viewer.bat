@@ -1,6 +1,4 @@
 @echo off
-rem Builds plot_viewer.exe with MSVC and the Qt 6 that ships with miniforge.
-rem Edit the two paths below if Qt or Visual Studio live elsewhere.
 setlocal
 set QTDIR=C:\Users\PC\miniforge3\Library
 set VCVARS="C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"

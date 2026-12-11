@@ -1,10 +1,3 @@
-// main.cpp — Command line for the circular-building challenge (slides 14–16).
-//
-//   challenge run [N ...]           synthesis for each N >= 3 (default list below)
-//   challenge table [file]          print the local table, export the controller
-//
-// `run` prints, for every N, the quantities asked on slide 16:
-// T_abs, T_ctrl, iterations, peak memory and the percentage of controllable states.
 
 #include <cerrno>
 #include <cstdint>
@@ -30,8 +23,6 @@ void usage() {
         "  challenge table [controller.txt]        local table + controller export\n");
 }
 
-// Parses N as an unsigned 64-bit integer (3 .. 18,446,744,073,709,551,615).
-// Rejects signs, non-digits, overflow and N < 3 instead of silently wrapping.
 uint64_t parseN(const char* s) {
     const std::string str = s;
     if (str.empty() || str.find_first_not_of("0123456789") != std::string::npos)
@@ -44,8 +35,6 @@ uint64_t parseN(const char* s) {
     return (uint64_t)v;
 }
 
-// One competition row for one N. The table and the synthesis do not depend on N;
-// they are timed as the median of `reps` runs because one run takes µs.
 CompetitionRow runChallenge(const RingParams& p, uint64_t N, int reps = 101) {
     LocalTable L;
     SafetyResult R;
@@ -65,7 +54,7 @@ CompetitionRow runChallenge(const RingParams& p, uint64_t N, int reps = 101) {
     return row;
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
     try {
@@ -73,7 +62,6 @@ int main(int argc, char** argv) {
         const std::string cmd = argv[1];
         const RingParams p = makeDefaultParams();
 
-        // ── run ──────────────────────────────────────────────────────────
         if (cmd == "run") {
             std::vector<uint64_t> Ns;
             for (int a = 2; a < argc; ++a) Ns.push_back(parseN(argv[a]));
@@ -84,7 +72,6 @@ int main(int argc, char** argv) {
             return 0;
         }
 
-        // ── table ────────────────────────────────────────────────────────
         if (cmd == "table") {
             const LocalTable L = buildLocalTable(p);
             const SafetyResult R = synthesizeSafety(L);

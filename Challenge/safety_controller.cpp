@@ -1,4 +1,3 @@
-// safety_controller.cpp — Safety synthesis, counting and controller export.
 
 #include "safety_controller.hpp"
 #include "metrics.hpp"
@@ -12,8 +11,6 @@ void synthesizeSafetyInto(const LocalTable& L, SafetyResult& R) {
     Timer timer;
     R.blockedTriples.clear();
 
-    // Iteration 1 of Algorithm 1 from R_0 = Q_s (a product set):
-    // for each triple keep the inputs whose local successor stays inside [17, 22].
     for (int a = 1; a <= kND; ++a)
     for (int b = 1; b <= kND; ++b)
     for (int c = 1; c <= kND; ++c) {
@@ -25,7 +22,6 @@ void synthesizeSafetyInto(const LocalTable& L, SafetyResult& R) {
         if (m == 0) R.blockedTriples.push_back({a, b, c});
     }
 
-    // No blocked triple ⇒ Pre(R_0) = R_0 ⇒ fixed point after one iteration.
     R.full = R.blockedTriples.empty();
     R.iterations = 1;
     R.synthSeconds = timer.seconds();
@@ -37,10 +33,9 @@ SafetyResult synthesizeSafety(const LocalTable& L) {
     return R;
 }
 
-// ── transfer-matrix counting ─────────────────────────────────────────────
 namespace {
-constexpr int P = kND * kND;                       // number of cell pairs (a, b)
-using Mat = std::vector<long double>;              // P × P, row-major
+constexpr int P = kND * kND;
+using Mat = std::vector<long double>;
 
 Mat multiply(const Mat& X, const Mat& Y) {
     Mat Z(P * P, 0.0L);
@@ -52,13 +47,11 @@ Mat multiply(const Mat& X, const Mat& Y) {
         }
     return Z;
 }
-}  // namespace
+}
 
 long double controllableFraction(const SafetyResult& R, uint64_t N) {
     if (N < 3) throw std::invalid_argument("controllableFraction: N must be >= 3");
 
-    // M[(a,b),(b,c)] = 1/kND if mask(a,b,c) ≠ ∅.  Dividing by kND at every step
-    // makes trace(M^N) the FRACTION |R_1| / kND^N directly, without overflow.
     Mat M(P * P, 0.0L);
     for (int a = 0; a < kND; ++a)
         for (int b = 0; b < kND; ++b)
@@ -66,8 +59,6 @@ long double controllableFraction(const SafetyResult& R, uint64_t N) {
                 if (R.mask[a][b][c] != 0)
                     M[(a * kND + b) * P + (b * kND + c)] = 1.0L / kND;
 
-    // Fast exponentiation: O(P^3 log N), at most 2·64 matrix products even for
-    // the largest 64-bit N.
     Mat result(P * P, 0.0L);
     for (int i = 0; i < P; ++i) result[i * P + i] = 1.0L;
     Mat base = M;
@@ -81,7 +72,6 @@ long double controllableFraction(const SafetyResult& R, uint64_t N) {
     return trace;
 }
 
-// ── controller export ────────────────────────────────────────────────────
 bool exportController(const SafetyResult& R, const RingParams& p, const std::string& file) {
     std::ofstream f(file);
     if (!f) return false;
