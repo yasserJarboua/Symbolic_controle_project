@@ -36,7 +36,6 @@ To print the local transition table and save the permitted heater settings, pass
 .\Challenge\challenge.exe table .\Challenge\exported-controller.txt
 ```
 
-The model equations and the safety calculation are described in the [Challenge README](Challenge/README.md).
 
 ## Task — robot navigation
 
@@ -56,7 +55,6 @@ The simulation prints the number of winning states and writes two files. Each CS
 | `Task/trajectories_fig6.csv` | Two robot trajectories without disturbances |
 | `Task/trajectories_fig7.csv` | Fifty trajectories with disturbances from the same starting pose |
 
-The [Task README](Task/README.md) describes the safety and reachability algorithms.
 
 ### Optional plots
 
